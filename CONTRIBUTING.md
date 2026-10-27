@@ -11,7 +11,9 @@ Règles de l'équipe, résumées. Le détail est dans
 
 - 2 tâches maximum par personne (1 en cours + 1 en revue).
 - 4 jours sans commit ni message → la tâche redevient libre.
-- Pas de tâche `bonus` tant qu'il reste une tâche `essentiel` en **Prêt**.
+- Étiquette `optional` = pas nécessaire pour avoir 20/20 (ex. Docker, CI).
+  Pas de tâche `optional` tant qu'il reste une tâche `essentiel` en **Prêt**,
+  sauf si le chef la place lui-même en haut de la colonne.
 
 ## Coder
 
