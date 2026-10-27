@@ -1,0 +1,22 @@
+# Maven
+target/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.settings/
+.project
+.classpath
+nbproject/
+
+# Configuration locale et secrets
+.env
+
+# Fichiers déposés en local
+uploads/
+
+# Système
+.DS_Store
+Thumbs.db
+*.log
