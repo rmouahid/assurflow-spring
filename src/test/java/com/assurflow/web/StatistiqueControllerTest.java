@@ -3,13 +3,20 @@ package com.assurflow.web;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
 
+import com.assurflow.ai.LlmIndisponibleException;
+import com.assurflow.ai.SyntheseIAService;
 import com.assurflow.model.Role;
 import com.assurflow.model.StatutContrat;
 import com.assurflow.model.StatutSinistre;
@@ -31,6 +38,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -47,6 +55,9 @@ class StatistiqueControllerTest {
 
     @MockitoBean
     private StatistiqueService statistiques;
+
+    @MockitoBean
+    private SyntheseIAService syntheses;
 
     @BeforeEach
     void donnees() {
@@ -107,6 +118,7 @@ class StatistiqueControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(view().name("admin/statistiques"))
                 .andExpect(model().attributeExists("tableau", "admin", "taux"))
+                .andExpect(model().attribute("iaConfiguree", false))
                 .andReturn();
         assertThat((String) r.getModelAndView().getModel().get("donneesJson")).contains("\"revenusParMois\"");
     }
@@ -127,6 +139,56 @@ class StatistiqueControllerTest {
     void admin_accede_au_tableau_agent() throws Exception {
         mvc.perform(get("/agent/statistiques").with(user(ComptesDeTest.compte(Role.ADMIN))))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void la_synthese_est_affichee_une_fois_sur_la_periode_demandee() throws Exception {
+        when(syntheses.estConfigure()).thenReturn(true);
+        when(syntheses.analyser(any())).thenReturn("Les revenus progressent.");
+        String chemin = "/admin/statistiques?du=2025-12-01&au=2026-11-29";
+        var admin = user(ComptesDeTest.compte(Role.ADMIN));
+        var synthese = new AdminStatistiqueController.Synthese(DU, AUJOURDHUI, "Les revenus progressent.");
+
+        MvcResult resultat = mvc.perform(post("/admin/statistiques/analyse").with(admin).with(csrf())
+                        .param("du", DU.toString()).param("au", AUJOURDHUI.toString()))
+                .andExpect(redirectedUrl(chemin + "#synthese-ia"))
+                .andExpect(flash().attribute("synthese", synthese))
+                .andReturn();
+        verify(statistiques).tableauAdmin(DU, AUJOURDHUI);
+
+        var session = (MockHttpSession) resultat.getRequest().getSession(false);
+        mvc.perform(get(chemin).with(admin).session(session))
+                .andExpect(model().attribute("iaConfiguree", true))
+                .andExpect(model().attribute("synthese", synthese));
+        mvc.perform(get(chemin).with(admin).session(session))
+                .andExpect(model().attributeDoesNotExist("synthese"));
+    }
+
+    @Test
+    void une_date_invalide_renvoie_au_tableau_sans_analyse() throws Exception {
+        mvc.perform(post("/admin/statistiques/analyse").with(user(ComptesDeTest.compte(Role.ADMIN))).with(csrf())
+                        .param("du", "illisible").param("au", AUJOURDHUI.toString()))
+                .andExpect(redirectedUrl("/admin/statistiques"))
+                .andExpect(flash().attribute("flash", new Flash("danger", "Date invalide.")));
+        verifyNoInteractions(statistiques, syntheses);
+    }
+
+    @Test
+    void un_fournisseur_indisponible_conserve_la_periode() throws Exception {
+        when(syntheses.analyser(any())).thenThrow(new LlmIndisponibleException("Service indisponible."));
+        mvc.perform(post("/admin/statistiques/analyse").with(user(ComptesDeTest.compte(Role.ADMIN))).with(csrf())
+                        .param("du", DU.toString()).param("au", AUJOURDHUI.toString()))
+                .andExpect(redirectedUrl("/admin/statistiques?du=2025-12-01&au=2026-11-29"))
+                .andExpect(flash().attribute("flash", new Flash("danger", "Service indisponible.")));
+    }
+
+    @Test
+    void le_post_exige_le_role_admin_et_un_jeton_csrf() throws Exception {
+        mvc.perform(post("/admin/statistiques/analyse").with(user(ComptesDeTest.compte(Role.ADMIN))))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/admin/statistiques/analyse").with(user(ComptesDeTest.compte(Role.AGENT))).with(csrf()))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(statistiques, syntheses);
     }
 
     private static TableauAgent tableau(LocalDate du, LocalDate au) {
