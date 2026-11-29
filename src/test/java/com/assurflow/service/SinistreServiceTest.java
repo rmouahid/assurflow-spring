@@ -177,7 +177,7 @@ class SinistreServiceTest {
     @EnumSource(value = StatutContrat.class, mode = EnumSource.Mode.EXCLUDE, names = "ACTIF")
     void contratNonActifRefuse(StatutContrat statut) {
         contrat.setStatut(statut);
-        verifierDeclarationRefusee(formulaire(), "Le contrat doit être actif.");
+        verifierDeclarationRefusee(formulaire(), "Un sinistre ne peut être déclaré que sur un contrat actif.");
     }
 
     @ParameterizedTest

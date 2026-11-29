@@ -164,6 +164,7 @@
                 <thead>
                 <tr>
                     <th scope="col">Numéro</th>
+                    <th scope="col">Pièces justificatives</th>
                     <th scope="col">Type</th>
                     <th scope="col">Garantie</th>
                     <th scope="col">Survenu le</th>
@@ -175,6 +176,11 @@
                 <c:forEach var="s" items="${sinistres}">
                     <tr>
                         <td><c:out value="${s.numero}"/></td>
+                        <td>
+                            <c:forEach var="piece" items="${s.pieces}">
+                                <div><a href="${ctx}/fichiers/${piece.id}"><c:out value="${piece.nomOriginal}"/></a></div>
+                            </c:forEach>
+                        </td>
                         <td><c:out value="${s.typeSinistre.libelle}"/></td>
                         <td><c:out value="${s.garantie.nom}"/></td>
                         <td class="text-nowrap">${s.dateSurvenance.format(formatDate)}</td>

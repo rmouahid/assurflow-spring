@@ -22,6 +22,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -41,7 +42,7 @@ public class SinistreService {
     public static final String SINISTRE_INTROUVABLE = "Sinistre introuvable.";
     public static final String AGENT_INTROUVABLE = ContratService.AGENT_INTROUVABLE;
     public static final String AUTEUR_INTROUVABLE = "Auteur introuvable.";
-    public static final String CONTRAT_NON_ACTIF = "Le contrat doit être actif.";
+    public static final String CONTRAT_NON_ACTIF = "Un sinistre ne peut être déclaré que sur un contrat actif.";
     public static final String GARANTIE_HORS_CONTRAT = "Cette garantie ne fait pas partie du contrat.";
     public static final String TYPE_OBLIGATOIRE = "Choisissez un type de sinistre.";
     public static final String DATE_HORS_PERIODE =
@@ -246,7 +247,7 @@ public class SinistreService {
         return commentaires.save(c);
     }
 
-    /** Sinistres d'un contrat, du plus récent au plus ancien, avec leur garantie chargée. */
+    /** Sinistres d'un contrat, du plus récent au plus ancien, avec leur garantie et leurs pièces chargées. */
     @Transactional(readOnly = true)
     public List<Sinistre> sinistresDuContrat(Long contratId) {
         return sinistres.findByContratIdOrderByDateDeclarationDesc(contratId);
@@ -255,7 +256,8 @@ public class SinistreService {
     /** Documents à fournir pour un type de sinistre, à afficher au moment de la déclaration. */
     @Transactional(readOnly = true)
     public List<PieceRequise> piecesRequises(TypeSinistre type) {
-        return pieces.findByTypeSinistre(type);
+        return pieces.findByTypeSinistre(type).stream()
+                .sorted(Comparator.comparing(PieceRequise::getId)).toList();
     }
 
     /**
@@ -269,6 +271,21 @@ public class SinistreService {
         return sinistres.findDetail(id)
                 .filter(s -> s.getContrat().getClient().getId().equals(clientId))
                 .orElseThrow(() -> new IntrouvableException(SINISTRE_INTROUVABLE));
+    }
+
+    @Transactional(readOnly = true)
+    public List<Sinistre> sinistresDuClient(Long clientId) {
+        return sinistres.findByContratClientIdOrderByDateDeclarationDesc(clientId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<HistoriqueStatutSinistre> historique(Long id) {
+        return historique.findBySinistreIdOrderByDateChangement(id);
+    }
+
+    @Transactional(readOnly = true)
+    public List<CommentaireSinistre> commentairesVisibles(Long id) {
+        return commentaires.findBySinistreIdAndVisibleClientTrueOrderByDateCreation(id);
     }
 
     // --- Règles communes ---
