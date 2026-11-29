@@ -2,6 +2,7 @@ package com.assurflow.web;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -16,13 +17,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
 
+import com.assurflow.model.CommentaireSinistre;
 import com.assurflow.model.Contrat;
 import com.assurflow.model.Garantie;
+import com.assurflow.model.HistoriqueStatutSinistre;
 import com.assurflow.model.PieceJustificative;
 import com.assurflow.model.PieceRequise;
 import com.assurflow.model.Role;
 import com.assurflow.model.Sinistre;
 import com.assurflow.model.StatutContrat;
+import com.assurflow.model.StatutSinistre;
 import com.assurflow.model.TypeSinistre;
 import com.assurflow.security.ComptesDeTest;
 import com.assurflow.service.ContratService;
@@ -33,9 +37,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -176,6 +183,51 @@ class ClientSinistreControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(content().contentType("application/pdf"))
                 .andExpect(content().bytes(fichier.getBytes()));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"DECLARE,true", "EN_ANALYSE,true", "ACCEPTE,false", "REFUSE,false", "INDEMNISE,false"})
+    void ficheAfficheLeSuiviEtOuvreLeDepotSelonLeStatut(StatutSinistre statutSinistre, boolean ajoutPossible)
+            throws Exception {
+        Sinistre sinistre = new Sinistre();
+        sinistre.setStatut(statutSinistre);
+        sinistre.setTypeSinistre(TypeSinistre.VOL);
+        PieceJustificative piece = new PieceJustificative();
+        piece.setDateDepot(LocalDateTime.of(2026, 10, 23, 12, 30));
+        sinistre.getPieces().add(piece);
+        HistoriqueStatutSinistre declaration = new HistoriqueStatutSinistre();
+        declaration.setNouveauStatut(StatutSinistre.DECLARE);
+        HistoriqueStatutSinistre transition = new HistoriqueStatutSinistre();
+        transition.setNouveauStatut(StatutSinistre.EN_ANALYSE);
+        var chronologie = statutSinistre == StatutSinistre.DECLARE
+                ? List.of(declaration) : List.of(declaration, transition);
+        CommentaireSinistre message = new CommentaireSinistre();
+        message.setVisibleClient(true);
+        when(sinistres.trouverPourClient(7L, 10L)).thenReturn(sinistre);
+        when(sinistres.historique(7L)).thenReturn(chronologie);
+        when(sinistres.commentairesVisibles(7L)).thenReturn(List.of(message));
+
+        mvc.perform(get("/client/sinistres/7").with(user(ComptesDeTest.compte(Role.CLIENT))))
+                .andExpect(status().isOk())
+                .andExpect(view().name("client/sinistre"))
+                .andExpect(model().attribute("sinistre", sinistre))
+                .andExpect(model().attribute("historique", chronologie))
+                .andExpect(model().attribute("commentaires", List.of(message)))
+                .andExpect(model().attribute("pieces", List.of(piece)))
+                .andExpect(model().attribute("ajoutPossible", ajoutPossible));
+        verify(sinistres, never()).commentairesPourAgent(7L);
+    }
+
+    @Test
+    void ficheDuSinistreDUnAutreClientDonne404() throws Exception {
+        when(sinistres.trouverPourClient(7L, 10L))
+                .thenThrow(new IntrouvableException(SinistreService.SINISTRE_INTROUVABLE));
+
+        mvc.perform(get("/client/sinistres/7").with(user(ComptesDeTest.compte(Role.CLIENT))))
+                .andExpect(status().isNotFound())
+                .andExpect(view().name("common/erreur-404"));
+        verify(sinistres, never()).historique(7L);
+        verify(sinistres, never()).commentairesVisibles(7L);
     }
 
     private static MockMultipartFile fichier(String nom) {

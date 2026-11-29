@@ -39,7 +39,7 @@ public interface SinistreRepository extends JpaRepository<Sinistre, Long> {
                              Pageable page);
 
     @EntityGraph(attributePaths = "contrat")
-    List<Sinistre> findByContratClientIdOrderByDateDeclarationDesc(Long clientId);
+    List<Sinistre> findByContratClientIdOrderByDateDeclarationDescIdDesc(Long clientId);
 
     Optional<Sinistre> findByNumero(String numero);
 

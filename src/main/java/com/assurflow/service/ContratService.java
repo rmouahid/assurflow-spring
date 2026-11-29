@@ -188,7 +188,7 @@ public class ContratService {
     /** Identifiants des contrats du client qui remplissent les conditions du renouvellement. */
     @Transactional(readOnly = true)
     public Set<Long> contratsRenouvelables(Long clientId) {
-        return contrats.findByClientIdOrderByDateCreationDesc(clientId).stream()
+        return contrats.findByClientIdOrderByDateCreationDescIdDesc(clientId).stream()
                 .filter(this::estRenouvelable)
                 .map(Contrat::getId)
                 .collect(Collectors.toSet());
@@ -209,7 +209,7 @@ public class ContratService {
     /** Contrats d'un client, du plus récent au plus ancien, avec leur type chargé. */
     @Transactional(readOnly = true)
     public List<Contrat> contratsDuClient(Long clientId) {
-        return contrats.findByClientIdOrderByDateCreationDesc(clientId);
+        return contrats.findByClientIdOrderByDateCreationDescIdDesc(clientId);
     }
 
     /**
