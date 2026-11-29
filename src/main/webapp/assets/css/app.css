@@ -1,0 +1,22 @@
+/* Styles propres à AssurFlow, en complément de Bootstrap 5.3. */
+
+/* Libellés du menu sur une seule ligne (« Mes contrats », pas « Mes / contrats »). */
+.navbar .nav-link,
+.navbar .navbar-text {
+    white-space: nowrap;
+}
+
+/* Assistant : conversation défilante, bulles limitées en largeur, retours à la ligne du texte conservés. */
+.conversation-ia {
+    max-height: 60vh;
+    overflow-y: auto;
+}
+
+.message-ia {
+    max-width: 85%;
+}
+
+.message-ia-texte {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
