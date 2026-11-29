@@ -16,4 +16,10 @@ public interface TypeAssuranceRepository extends JpaRepository<TypeAssurance, Lo
     /** Type d'assurance avec ses garanties disponibles chargées en une requête. */
     @Query("select distinct t from TypeAssurance t left join fetch t.garantiesDisponibles where t.id = :id")
     Optional<TypeAssurance> findAvecGaranties(@Param("id") Long id);
+
+    /** Tous les types, triés par nom, avec leurs garanties disponibles chargées. */
+    @Query("select distinct t from TypeAssurance t left join fetch t.garantiesDisponibles order by t.nom")
+    List<TypeAssurance> findAllAvecGaranties();
+
+    boolean existsByCode(String code);
 }
