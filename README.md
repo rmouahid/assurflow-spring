@@ -9,7 +9,9 @@ Projet J2EE (ING2 GSI, 2026-2027), seconde version réalisée avec Spring Boot.
 Stack : Java 21, Spring Boot 3 (Spring MVC, Spring Data JPA, Spring Security,
 Bean Validation), PostgreSQL 16, Flyway, JSP, Bootstrap 5, Chart.js.
 
-Le schéma est celui de la version J2EE ; toute évolution est reportée dans les deux dépôts.
+Le schéma (migrations Flyway et entités JPA) est celui de la version J2EE au tag
+[`v1.0.0`](https://github.com/rmouahid/assurflow-j2ee/releases/tag/v1.0.0) ;
+toute évolution est reportée dans les deux dépôts.
 
 La version J2EE et la documentation de conception vivent dans le dépôt
 [assurflow-j2ee](https://github.com/rmouahid/assurflow-j2ee).
