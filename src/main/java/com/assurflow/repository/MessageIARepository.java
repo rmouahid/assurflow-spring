@@ -4,11 +4,12 @@ import com.assurflow.model.MessageIA;
 import com.assurflow.model.RoleMessage;
 import java.time.LocalDateTime;
 import java.util.List;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface MessageIARepository extends JpaRepository<MessageIA, Long> {
 
-    List<MessageIA> findTop10ByClientIdOrderByDateCreationDesc(Long clientId);
+    List<MessageIA> findByClientIdOrderByDateCreationDescIdDesc(Long clientId, Pageable page);
 
-    long countByClientIdAndRoleAndDateCreationAfter(Long clientId, RoleMessage role, LocalDateTime depuis);
+    long countByClientIdAndRoleAndDateCreationGreaterThanEqual(Long clientId, RoleMessage role, LocalDateTime depuis);
 }

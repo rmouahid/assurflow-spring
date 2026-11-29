@@ -185,6 +185,12 @@ public class ContratService {
                 .orElseThrow(() -> new IntrouvableException(CONTRAT_INTROUVABLE));
     }
 
+    /** Contrat identifié par son numéro et son propriétaire, avec ses garanties chargées. */
+    @Transactional(readOnly = true)
+    public Optional<Contrat> trouverParNumeroPourClient(String numero, Long clientId) {
+        return contrats.findByNumeroAndClientId(numero, clientId);
+    }
+
     /** Identifiants des contrats du client qui remplissent les conditions du renouvellement. */
     @Transactional(readOnly = true)
     public Set<Long> contratsRenouvelables(Long clientId) {

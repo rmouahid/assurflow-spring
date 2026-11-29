@@ -43,6 +43,9 @@ public interface ContratRepository extends JpaRepository<Contrat, Long>, JpaSpec
 
     Optional<Contrat> findByNumero(String numero);
 
+    @EntityGraph(attributePaths = "garanties")
+    Optional<Contrat> findByNumeroAndClientId(String numero, Long clientId);
+
     /** Fiche d'un contrat : client, utilisateur du client, type et garanties chargés. */
     @Query("""
             select distinct c from Contrat c
