@@ -48,6 +48,17 @@ class ContratFormTest {
     }
 
     @Test
+    void datesAbsurdesRefusees() {
+        ContratForm f = complet();
+        f.setDateDebut(LocalDate.of(999_999_999, 1, 1));
+        assertThat(erreurs(f)).containsOnly(Map.entry("dateDebut", "La date de début n'est pas valide."));
+
+        f = complet();
+        f.setDateFin(LocalDate.of(999_999_999, 1, 1));
+        assertThat(erreurs(f)).containsOnly(Map.entry("dateFin", "La date de fin n'est pas valide."));
+    }
+
+    @Test
     void dateDeFinApresLaDateDeDebut() {
         ContratForm f = complet();
         f.setDateFin(f.getDateDebut());

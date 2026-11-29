@@ -56,6 +56,8 @@ public class ContratService {
             "Une garantie choisie n'est pas disponible pour ce type d'assurance.";
     public static final String FREQUENCE_OBLIGATOIRE = "Choisissez une fréquence de paiement.";
     public static final String DATE_DEBUT_OBLIGATOIRE = "La date de début est obligatoire.";
+    public static final String DATE_DEBUT_INVALIDE = "La date de début n'est pas valide.";
+    public static final String DATE_FIN_INVALIDE = "La date de fin n'est pas valide.";
     public static final String DATE_FIN_AVANT_DEBUT = "La date de fin doit être après la date de début.";
     public static final String MOTIF_OBLIGATOIRE = "Le motif est obligatoire.";
     public static final String MOTIF_TROP_LONG = "Le motif ne doit pas dépasser 500 caractères.";
@@ -68,6 +70,9 @@ public class ContratService {
     public static final int DELAI_RENOUVELLEMENT_JOURS = 60;
 
     private static final int MOTIF_MAX = 500;
+    /* Bornes des dates saisies : au-delà, ni la durée par défaut ni la base ne peuvent les traiter. */
+    private static final LocalDate DATE_MIN = LocalDate.of(1900, 1, 1);
+    private static final LocalDate DEBUT_MAX = LocalDate.of(2100, 12, 31);
     private static final Sort PLUS_RECENTS = Sort.by(Sort.Order.desc("dateCreation"), Sort.Order.desc("id"));
 
     /* Statuts de départ de chaque action : lus par l'action elle-même et par actionsPossibles. */
@@ -250,8 +255,7 @@ public class ContratService {
                          LocalDate dateFin, FrequencePaiement f, Long agentId) {
         Client client = clients.findById(clientId)
                 .orElseThrow(() -> new RegleMetierException(CLIENT_INTROUVABLE));
-        Utilisateur agent = agentId == null ? null : utilisateurs.findById(agentId)
-                .orElseThrow(() -> new RegleMetierException(AGENT_INTROUVABLE));
+        Utilisateur agent = agentId == null ? null : agentExistant(agentId);
         TypeAssurance type = typeActif(typeId);
         Set<Garantie> choisies = garantiesChoisies(garantieIds, type);
         LocalDate fin = finVerifiee(dateDebut, dateFin, f);
@@ -331,21 +335,29 @@ public class ContratService {
 
     // --- Transitions de statut ---
 
-    /** {@code EN_ATTENTE → ACTIF} : génère les échéances de paiement. */
+    /**
+     * {@code EN_ATTENTE → ACTIF} : génère les échéances de paiement. L'agent qui valide devient
+     * l'agent du contrat s'il n'en avait pas.
+     */
     @Transactional
-    public Contrat activer(Long id) {
+    public Contrat activer(Long id, Long agentId) {
         Contrat c = charger(id);
         changerStatut(c, EN_DEMANDE, StatutContrat.ACTIF);
+        rattacherAgent(c, agentId);
         c.setMotifStatut(null);
         creerEcheances(c, datesEcheances(c), c.getPrime());
         return c;
     }
 
-    /** {@code EN_ATTENTE → RESILIE} : demande refusée, motif obligatoire. */
+    /**
+     * {@code EN_ATTENTE → RESILIE} : demande refusée, motif obligatoire. L'agent qui refuse devient
+     * l'agent du contrat s'il n'en avait pas.
+     */
     @Transactional
-    public Contrat refuserDemande(Long id, String motif) {
+    public Contrat refuserDemande(Long id, Long agentId, String motif) {
         Contrat c = charger(id);
         changerStatut(c, EN_DEMANDE, StatutContrat.RESILIE, motif);
+        rattacherAgent(c, agentId);
         return c;
     }
 
@@ -455,6 +467,17 @@ public class ContratService {
                 .orElseThrow(() -> new RegleMetierException(CONTRAT_INTROUVABLE));
     }
 
+    private Utilisateur agentExistant(Long id) {
+        return utilisateurs.findById(id).orElseThrow(() -> new RegleMetierException(AGENT_INTROUVABLE));
+    }
+
+    /** L'agent qui décide d'une demande devient l'agent du contrat, s'il n'en avait pas. */
+    private void rattacherAgent(Contrat c, Long agentId) {
+        if (c.getAgent() == null && agentId != null) {
+            c.setAgent(agentExistant(agentId));
+        }
+    }
+
     /** Applique la transition si le statut actuel fait partie de ceux acceptés par l'action. */
     private static void changerStatut(Contrat c, Set<StatutContrat> depuis, StatutContrat vers) {
         verifierTransition(c, depuis, vers);
@@ -487,13 +510,32 @@ public class ContratService {
                 .orElseThrow(() -> new RegleMetierException(TYPE_INDISPONIBLE));
     }
 
-    /** Fréquence et date de début présentes, date de fin après le début ; renvoie la date de fin retenue. */
+    /** Vrai si une date de début saisie est dans les bornes acceptées (1900 à 2100). */
+    public static boolean dateDebutAcceptee(LocalDate date) {
+        return !date.isBefore(DATE_MIN) && !date.isAfter(DEBUT_MAX);
+    }
+
+    /** Vrai si une date de fin saisie est dans les bornes : un an de plus que pour le début. */
+    public static boolean dateFinAcceptee(LocalDate date) {
+        return !date.isBefore(DATE_MIN) && !date.isAfter(DEBUT_MAX.plusYears(1));
+    }
+
+    /**
+     * Fréquence et date de début présentes, dates dans les bornes, date de fin après le début ;
+     * renvoie la date de fin retenue.
+     */
     private static LocalDate finVerifiee(LocalDate dateDebut, LocalDate dateFin, FrequencePaiement f) {
         if (f == null) {
             throw new RegleMetierException(FREQUENCE_OBLIGATOIRE);
         }
         if (dateDebut == null) {
             throw new RegleMetierException(DATE_DEBUT_OBLIGATOIRE);
+        }
+        if (!dateDebutAcceptee(dateDebut)) {
+            throw new RegleMetierException(DATE_DEBUT_INVALIDE);
+        }
+        if (dateFin != null && !dateFinAcceptee(dateFin)) {
+            throw new RegleMetierException(DATE_FIN_INVALIDE);
         }
         LocalDate fin = dateFin != null ? dateFin : finParDefaut(dateDebut);
         if (!fin.isAfter(dateDebut)) {
@@ -517,6 +559,9 @@ public class ContratService {
         }
         Set<Garantie> choisies = new HashSet<>();
         for (Long id : ids) {
+            if (id == null) { // valeur vide dans la saisie
+                throw new RegleMetierException(GARANTIE_INDISPONIBLE);
+            }
             choisies.add(garanties.findById(id)
                     .filter(Garantie::isActif)
                     .filter(g -> type.getGarantiesDisponibles().contains(g))

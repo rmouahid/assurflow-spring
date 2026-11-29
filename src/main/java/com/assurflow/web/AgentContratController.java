@@ -223,15 +223,17 @@ public class AgentContratController {
     // --- Changements de statut et renouvellement ---
 
     @PostMapping(ID + "/activer")
-    public String activer(@PathVariable Long id, RedirectAttributes redirect) {
+    public String activer(@PathVariable Long id, @AuthenticationPrincipal CompteUtilisateur agent,
+                          RedirectAttributes redirect) {
         return agir(id, redirect, "Le contrat a été validé ; ses échéances ont été créées.",
-                () -> contrats.activer(id));
+                () -> contrats.activer(id, agent.getId()));
     }
 
     @PostMapping(ID + "/refuser")
     public String refuser(@PathVariable Long id, @RequestParam(required = false) String motif,
-                          RedirectAttributes redirect) {
-        return agir(id, redirect, "La demande a été refusée.", () -> contrats.refuserDemande(id, motif));
+                          @AuthenticationPrincipal CompteUtilisateur agent, RedirectAttributes redirect) {
+        return agir(id, redirect, "La demande a été refusée.",
+                () -> contrats.refuserDemande(id, agent.getId(), motif));
     }
 
     @PostMapping(ID + "/suspendre")

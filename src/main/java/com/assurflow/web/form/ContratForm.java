@@ -4,7 +4,7 @@ import com.assurflow.model.Contrat;
 import com.assurflow.model.FrequencePaiement;
 import com.assurflow.model.Garantie;
 import com.assurflow.service.ContratService;
-import com.assurflow.web.form.contrainte.DateFinApresDateDebut;
+import com.assurflow.web.form.contrainte.DatesDuContrat;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
@@ -19,7 +19,7 @@ import org.springframework.format.annotation.DateTimeFormat;
  * numéro. Les règles métier (garanties du type, garanties actives…) sont vérifiées par
  * {@code ContratService}. Exposé à la JSP sous le nom {@code valeurs}.
  */
-@DateFinApresDateDebut(message = ContratService.DATE_FIN_AVANT_DEBUT)
+@DatesDuContrat
 public class ContratForm {
 
     @NotBlank(message = Regles.CLIENT)

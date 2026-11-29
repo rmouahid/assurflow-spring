@@ -29,6 +29,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
@@ -213,14 +214,14 @@ class ContratServiceTest {
     @Test
     void enAttenteVersActif() {
         contrat(StatutContrat.EN_ATTENTE);
-        assertThat(service.activer(1L).getStatut()).isEqualTo(StatutContrat.ACTIF);
+        assertThat(service.activer(1L, 7L).getStatut()).isEqualTo(StatutContrat.ACTIF);
         assertThat(echeances).hasSize(12);
     }
 
     @Test
     void enAttenteVersResilieDemandeRefusee() {
         contrat(StatutContrat.EN_ATTENTE);
-        Contrat c = service.refuserDemande(1L, "  Dossier incomplet.  ");
+        Contrat c = service.refuserDemande(1L, 7L, "  Dossier incomplet.  ");
         assertThat(c.getStatut()).isEqualTo(StatutContrat.RESILIE);
         assertThat(c.getMotifStatut()).isEqualTo("Dossier incomplet.");
     }
@@ -286,9 +287,9 @@ class ContratServiceTest {
         }
         return Stream.of(
                 new Action("activer", StatutContrat.ACTIF, EnumSet.of(StatutContrat.EN_ATTENTE),
-                        ContratService::activer),
+                        (s, id) -> s.activer(id, 7L)),
                 new Action("refuser", StatutContrat.RESILIE, EnumSet.of(StatutContrat.EN_ATTENTE),
-                        (s, id) -> s.refuserDemande(id, "motif")),
+                        (s, id) -> s.refuserDemande(id, 7L, "motif")),
                 new Action("suspendre", StatutContrat.SUSPENDU, EnumSet.of(StatutContrat.ACTIF),
                         (s, id) -> s.suspendre(id, "motif")),
                 new Action("reactiver", StatutContrat.ACTIF, EnumSet.of(StatutContrat.SUSPENDU),
@@ -318,7 +319,7 @@ class ContratServiceTest {
     @ValueSource(strings = {"", "   "})
     void motifObligatoire(String motif) {
         contrat(StatutContrat.EN_ATTENTE);
-        assertThatThrownBy(() -> service.refuserDemande(1L, motif)).hasMessage("Le motif est obligatoire.");
+        assertThatThrownBy(() -> service.refuserDemande(1L, 7L, motif)).hasMessage("Le motif est obligatoire.");
         Contrat c = contrat(StatutContrat.ACTIF);
         assertThatThrownBy(() -> service.suspendre(1L, motif)).hasMessage("Le motif est obligatoire.");
         assertThatThrownBy(() -> service.resilier(1L, motif)).hasMessage("Le motif est obligatoire.");
@@ -334,7 +335,7 @@ class ContratServiceTest {
 
     @Test
     void contratIntrouvable() {
-        assertThatThrownBy(() -> service.activer(404L)).hasMessage(ContratService.CONTRAT_INTROUVABLE);
+        assertThatThrownBy(() -> service.activer(404L, 7L)).hasMessage(ContratService.CONTRAT_INTROUVABLE);
     }
 
     // --- Échéances ---
@@ -345,7 +346,7 @@ class ContratServiceTest {
                                        BigDecimal derniere) {
         contrat(StatutContrat.EN_ATTENTE).setFrequencePaiement(f);
 
-        service.activer(1L);
+        service.activer(1L, 7L);
 
         assertThat(echeances).hasSize(nombre);
         assertThat(echeances.subList(0, nombre - 1)).allSatisfy(p -> assertThat(p.getMontant()).isEqualTo(part));
@@ -365,7 +366,7 @@ class ContratServiceTest {
         c.setFrequencePaiement(f);
         c.setPrime(prime);
 
-        service.activer(1L);
+        service.activer(1L, 7L);
 
         assertThat(echeances.stream().map(Paiement::getMontant).reduce(BigDecimal.ZERO, BigDecimal::add))
                 .isEqualByComparingTo(prime);
@@ -376,7 +377,7 @@ class ContratServiceTest {
     void echeancesDUnContratCommenceLeTrenteEtUn() {
         contrat(StatutContrat.EN_ATTENTE).setDateDebut(LocalDate.of(2027, 1, 31));
 
-        service.activer(1L);
+        service.activer(1L, 7L);
 
         assertThat(echeances).extracting(Paiement::getDateEcheance)
                 .startsWith(LocalDate.of(2027, 1, 31), LocalDate.of(2027, 2, 28), LocalDate.of(2027, 3, 31));
@@ -424,7 +425,7 @@ class ContratServiceTest {
     void regenerationSansDateEnDoubleEtSommeEgaleALaPrime(FrequencePaiement f, String payees, int total) {
         Contrat c = contrat(StatutContrat.EN_ATTENTE);
         c.setFrequencePaiement(f);
-        service.activer(1L);
+        service.activer(1L, 7L);
         List<Paiement> reglees = Stream.of(payees.split(" ")).filter(i -> !i.isEmpty())
                 .map(i -> echeances.get(Integer.parseInt(i))).toList();
         reglees.forEach(ContratServiceTest::payer);
@@ -441,7 +442,7 @@ class ContratServiceTest {
         Contrat c = contrat(StatutContrat.EN_ATTENTE);
         c.setFrequencePaiement(f);
         c.setPrime(new BigDecimal("74.50"));
-        service.activer(1L);
+        service.activer(1L, 7L);
         Paiement reglee = echeances.getFirst();
         payer(reglee);
 
@@ -741,5 +742,67 @@ class ContratServiceTest {
         when(contrats.existsByContratOrigineId(1L)).thenReturn(false);
         type.setActif(false);
         assertThat(service.actionsPossibles(c)).doesNotContain("renouveler");
+    }
+
+    // --- Agent du contrat ---
+
+    @Test
+    void agentQuiValideOuRefuseRattacheAUneDemandeSansAgent() {
+        contrat(StatutContrat.EN_ATTENTE).setAgent(null);
+        assertThat(service.activer(1L, 7L).getAgent()).isSameAs(agent);
+
+        contrat(StatutContrat.EN_ATTENTE).setAgent(null);
+        assertThat(service.refuserDemande(1L, 7L, "Dossier incomplet.").getAgent()).isSameAs(agent);
+    }
+
+    @Test
+    void agentCreateurConserve() {
+        Utilisateur createur = new Utilisateur();
+        createur.setId(8L);
+
+        contrat(StatutContrat.EN_ATTENTE).setAgent(createur);
+        assertThat(service.activer(1L, 7L).getAgent()).isSameAs(createur);
+
+        contrat(StatutContrat.EN_ATTENTE).setAgent(createur);
+        assertThat(service.refuserDemande(1L, 7L, "Dossier incomplet.").getAgent()).isSameAs(createur);
+    }
+
+    @Test
+    void decisionRefuseeSansRattacherDAgent() {
+        Contrat c = contrat(StatutContrat.EN_ATTENTE);
+        c.setAgent(null);
+
+        assertThatThrownBy(() -> service.refuserDemande(1L, 7L, " ")).hasMessage(ContratService.MOTIF_OBLIGATOIRE);
+
+        assertThat(c.getAgent()).isNull();
+    }
+
+    // --- Saisies forgées ---
+
+    @Test
+    void garantieVideRefusee() {
+        Set<Long> ids = new HashSet<>(Arrays.asList(null, 1L));
+        Contrat c = contrat(StatutContrat.EN_ATTENTE);
+        when(contrats.findFiche(1L)).thenReturn(Optional.of(c));
+
+        assertThatThrownBy(() -> creer(ids, AUJOURDHUI, null)).hasMessage(ContratService.GARANTIE_INDISPONIBLE);
+        assertThatThrownBy(() -> service.estimerPrime(null, 10L, ids))
+                .hasMessage(ContratService.GARANTIE_INDISPONIBLE);
+        assertThatThrownBy(() -> service.estimerPrime(1L, 10L, ids))
+                .hasMessage(ContratService.GARANTIE_INDISPONIBLE);
+        assertThatThrownBy(() -> service.modifierGaranties(1L, ids))
+                .hasMessage(ContratService.GARANTIE_INDISPONIBLE);
+        verify(contrats, never()).save(any());
+    }
+
+    @Test
+    void datesHorsBornesRefusees() {
+        assertThatThrownBy(() -> creer(Set.of(1L), LocalDate.MAX, null))
+                .hasMessage(ContratService.DATE_DEBUT_INVALIDE);
+        assertThatThrownBy(() -> creer(Set.of(1L), LocalDate.MIN, null))
+                .hasMessage(ContratService.DATE_DEBUT_INVALIDE);
+        assertThatThrownBy(() -> creer(Set.of(1L), AUJOURDHUI, LocalDate.MAX))
+                .hasMessage(ContratService.DATE_FIN_INVALIDE);
+        verify(contrats, never()).save(any());
     }
 }
