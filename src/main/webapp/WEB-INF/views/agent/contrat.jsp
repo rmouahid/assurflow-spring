@@ -175,7 +175,7 @@
                 <tbody>
                 <c:forEach var="s" items="${sinistres}">
                     <tr>
-                        <td><c:out value="${s.numero}"/></td>
+                        <td><a href="${ctx}/agent/sinistres/${s.id}"><c:out value="${s.numero}"/></a></td>
                         <td>
                             <c:forEach var="piece" items="${s.pieces}">
                                 <div><a href="${ctx}/fichiers/${piece.id}"><c:out value="${piece.nomOriginal}"/></a></div>

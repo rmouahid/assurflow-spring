@@ -294,7 +294,7 @@ class SinistreServiceTest {
     @ValueSource(strings = {"", "   "})
     void refusSansMotifImpossible(String motif) {
         Sinistre s = sinistre(StatutSinistre.EN_ANALYSE);
-        verifierRienChange(s, () -> service.refuser(SINISTRE, AGENT, motif), "Le motif est obligatoire.");
+        verifierRienChange(s, () -> service.refuser(SINISTRE, AGENT, motif), "Le motif du refus est obligatoire.");
     }
 
     @Test
@@ -321,7 +321,7 @@ class SinistreServiceTest {
     void indemnisationAuDelaDuPlafondRefusee() {
         Sinistre s = sinistre(StatutSinistre.ACCEPTE);
         verifierRienChange(s, () -> service.indemniser(SINISTRE, AGENT, new BigDecimal("1850.01")),
-                "L'indemnisation dépasse le plafond de la garantie (franchise déduite).");
+                "Le montant dépasse le plafond de la garantie moins la franchise (1850,00 €).");
     }
 
     /** Le catalogue peut avoir changé : une franchise au moins égale au plafond interdit tout versement. */
@@ -330,7 +330,7 @@ class SinistreServiceTest {
         Sinistre s = sinistre(StatutSinistre.ACCEPTE);
         garantie.setFranchise(new BigDecimal("2500.00"));
         verifierRienChange(s, () -> service.indemniser(SINISTRE, AGENT, new BigDecimal("0.01")),
-                "L'indemnisation dépasse le plafond de la garantie (franchise déduite).");
+                "Le montant dépasse le plafond de la garantie moins la franchise (-500,00 €).");
     }
 
     @ParameterizedTest
@@ -340,7 +340,7 @@ class SinistreServiceTest {
         Sinistre s = sinistre(StatutSinistre.ACCEPTE);
         verifierRienChange(s,
                 () -> service.indemniser(SINISTRE, AGENT, montant == null ? null : new BigDecimal(montant)),
-                "Le montant de l'indemnisation doit être positif, avec deux décimales au plus.");
+                "Le montant de l'indemnisation doit être positif.");
     }
 
     /** Tableau de la section 7.4 : toute transition qui n'y figure pas est refusée. */
@@ -367,16 +367,18 @@ class SinistreServiceTest {
 
     @Test
     void uneLigneDHistoriqueAChaqueEtape() {
-        Sinistre s = sinistre(StatutSinistre.DECLARE);
+        Sinistre s = service.declarer(CLIENT, formulaire());
+        when(sinistres.findPourModification(SINISTRE)).thenReturn(Optional.of(s));
 
         service.prendreEnCharge(SINISTRE, AGENT);
         service.accepter(SINISTRE, AGENT);
         service.indemniser(SINISTRE, AGENT, new BigDecimal("100"));
 
         ArgumentCaptor<HistoriqueStatutSinistre> lignes = ArgumentCaptor.forClass(HistoriqueStatutSinistre.class);
-        verify(historique, times(3)).save(lignes.capture());
+        verify(historique, times(4)).save(lignes.capture());
         assertThat(lignes.getAllValues()).extracting(HistoriqueStatutSinistre::getNouveauStatut)
-                .containsExactly(StatutSinistre.EN_ANALYSE, StatutSinistre.ACCEPTE, StatutSinistre.INDEMNISE);
+                .containsExactly(StatutSinistre.DECLARE, StatutSinistre.EN_ANALYSE, StatutSinistre.ACCEPTE,
+                        StatutSinistre.INDEMNISE);
         assertThat(s.getStatut()).isEqualTo(StatutSinistre.INDEMNISE);
         // chaque transition lit le sinistre avec un verrou
         verify(sinistres, times(3)).findPourModification(SINISTRE);

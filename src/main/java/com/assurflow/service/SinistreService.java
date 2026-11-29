@@ -17,6 +17,7 @@ import com.assurflow.repository.PieceRequiseRepository;
 import com.assurflow.repository.SinistreRepository;
 import com.assurflow.repository.UtilisateurRepository;
 import com.assurflow.util.Montants;
+import com.assurflow.util.Page;
 import com.assurflow.web.form.SinistreForm;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -24,8 +25,11 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -50,12 +54,10 @@ public class SinistreService {
     public static final String MONTANT_ESTIME_INVALIDE = "Le montant estimé doit être positif.";
     public static final String DESCRIPTION_TROP_COURTE = "Décrivez le sinistre en 20 caractères au moins.";
     public static final String DESCRIPTION_TROP_LONGUE = "La description ne doit pas dépasser 2000 caractères.";
-    public static final String MOTIF_OBLIGATOIRE = ContratService.MOTIF_OBLIGATOIRE;
+    public static final String MOTIF_OBLIGATOIRE = "Le motif du refus est obligatoire.";
     public static final String MOTIF_TROP_LONG = ContratService.MOTIF_TROP_LONG;
     public static final String INDEMNISATION_INVALIDE =
-            "Le montant de l'indemnisation doit être positif, avec deux décimales au plus.";
-    public static final String INDEMNISATION_AU_DELA_DU_PLAFOND =
-            "L'indemnisation dépasse le plafond de la garantie (franchise déduite).";
+            "Le montant de l'indemnisation doit être positif.";
     public static final String COMMENTAIRE_VIDE = "Le commentaire ne peut pas être vide.";
     public static final String COMMENTAIRE_TROP_LONG = "Le commentaire ne doit pas dépasser 2000 caractères.";
 
@@ -213,16 +215,47 @@ public class SinistreService {
             throw new RegleMetierException(INDEMNISATION_INVALIDE);
         }
         Garantie g = s.getGarantie();
-        if (montant.compareTo(g.getPlafond().subtract(g.getFranchise())) > 0) {
-            throw new RegleMetierException(INDEMNISATION_AU_DELA_DU_PLAFOND);
+        BigDecimal maximum = g.getPlafond().subtract(g.getFranchise());
+        if (montant.compareTo(maximum) > 0) {
+            throw new RegleMetierException("Le montant dépasse le plafond de la garantie moins la franchise ("
+                    + euros(maximum) + ").");
         }
         Utilisateur agent = utilisateur(agentId, AGENT_INTROUVABLE);
         BigDecimal verse = montant.setScale(2);
         s.setMontantIndemnisation(verse);
-        return passerA(s, StatutSinistre.INDEMNISE, agent, verse.toPlainString().replace('.', ',') + " €");
+        return passerA(s, StatutSinistre.INDEMNISE, agent, euros(verse));
+    }
+
+    /** Actions de traitement à afficher pour le statut courant. */
+    public Set<String> actionsPossibles(Sinistre sinistre) {
+        return switch (sinistre.getStatut()) {
+            case DECLARE -> Set.of("prendre");
+            case EN_ANALYSE -> Set.of("accepter", "refuser");
+            case ACCEPTE -> Set.of("indemniser");
+            case REFUSE, INDEMNISE -> Set.of();
+        };
     }
 
     // --- Commentaires et consultation ---
+
+    /** Recherche agent : dossiers déclarés en tête, puis du plus récent au plus ancien. */
+    @Transactional(readOnly = true)
+    public Page<Sinistre> rechercher(String texte, StatutSinistre statut, TypeSinistre type, Long agentId,
+                                    int numero) {
+        String motif = texte == null || texte.isBlank() ? null : "%" + texte.trim().toLowerCase(Locale.ROOT) + "%";
+        var resultat = sinistres.rechercher(motif, statut, type, agentId, PageRequest.of(numero, Page.TAILLE));
+        return new Page<>(resultat.getContent(), numero, Page.TAILLE, resultat.getTotalElements());
+    }
+
+    @Transactional(readOnly = true)
+    public Sinistre trouverPourAgent(Long id) {
+        return sinistres.findDetail(id).orElseThrow(() -> new IntrouvableException(SINISTRE_INTROUVABLE));
+    }
+
+    @Transactional(readOnly = true)
+    public List<CommentaireSinistre> commentairesPourAgent(Long id) {
+        return commentaires.findBySinistreIdOrderByDateCreationAscIdAsc(id);
+    }
 
     /**
      * Ajoute un commentaire, quel que soit le statut du sinistre ; il n'est montré au client que si
@@ -280,12 +313,12 @@ public class SinistreService {
 
     @Transactional(readOnly = true)
     public List<HistoriqueStatutSinistre> historique(Long id) {
-        return historique.findBySinistreIdOrderByDateChangement(id);
+        return historique.findBySinistreIdOrderByDateChangementAscIdAsc(id);
     }
 
     @Transactional(readOnly = true)
     public List<CommentaireSinistre> commentairesVisibles(Long id) {
-        return commentaires.findBySinistreIdAndVisibleClientTrueOrderByDateCreation(id);
+        return commentaires.findBySinistreIdAndVisibleClientTrueOrderByDateCreationAscIdAsc(id);
     }
 
     // --- Règles communes ---
@@ -325,6 +358,10 @@ public class SinistreService {
         ligne.setDateChangement(LocalDateTime.now(horloge));
         ligne.setCommentaire(commentaire);
         historique.save(ligne);
+    }
+
+    private static String euros(BigDecimal montant) {
+        return montant.setScale(2).toPlainString().replace('.', ',') + " €";
     }
 
     private static String nettoyer(String texte) {
