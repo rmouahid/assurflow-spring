@@ -1,5 +1,7 @@
 # AssurFlow — version Spring Boot
 
+[![CI](https://github.com/rmouahid/assurflow-spring/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/rmouahid/assurflow-spring/actions/workflows/ci.yml)
+
 Plateforme web de gestion d'assurance : clients, contrats, garanties,
 sinistres, paiements, assistant IA et tableau de bord.
 Projet J2EE (ING2 GSI, 2026-2027), seconde version réalisée avec Spring Boot.
