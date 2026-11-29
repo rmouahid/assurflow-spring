@@ -58,6 +58,8 @@ public class ContratService {
     public static final String DATE_DEBUT_OBLIGATOIRE = "La date de début est obligatoire.";
     public static final String DATE_DEBUT_INVALIDE = "La date de début n'est pas valide.";
     public static final String DATE_DEBUT_PASSEE = "La date de début ne peut pas être passée.";
+    public static final String PRIME_A_CONFIRMER = "Votre demande n'a pas été envoyée : vérifiez la prime "
+            + "estimée ci-dessous, puis confirmez.";
     public static final String DATE_FIN_INVALIDE = "La date de fin n'est pas valide.";
     public static final String DATE_FIN_AVANT_DEBUT = "La date de fin doit être après la date de début.";
     public static final String MOTIF_OBLIGATOIRE = "Le motif est obligatoire.";
@@ -295,11 +297,20 @@ public class ContratService {
     /**
      * Demande de souscription d'un client : contrat {@code EN_ATTENTE} sans agent, d'une durée d'un an,
      * qui ne peut pas commencer dans le passé.
+     *
+     * @param primeAffichee prime que le client a vue avant de confirmer, ou {@code null} ; elle est
+     *                      seulement comparée à la prime calculée, qui est celle du contrat
+     * @throws PrimeAConfirmerException si le client n'a pas vu la prime de cette demande
      */
     @Transactional
     public Contrat demander(Long clientId, Long typeId, Set<Long> garantieIds, LocalDate dateDebut,
-                            FrequencePaiement f) {
+                            FrequencePaiement f, BigDecimal primeAffichee) {
         verifierDebutDemande(dateDebut);
+        // Même transaction : creer reprend le type et les garanties lus ici, donc la même prime.
+        BigDecimal prime = estimerPrime(null, typeId, garantieIds);
+        if (primeAffichee == null || primeAffichee.compareTo(prime) != 0) {
+            throw new PrimeAConfirmerException(PRIME_A_CONFIRMER);
+        }
         return creer(clientId, typeId, garantieIds, dateDebut, null, f, null);
     }
 

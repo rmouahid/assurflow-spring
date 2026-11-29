@@ -7,10 +7,12 @@ import com.assurflow.security.CompteUtilisateur;
 import com.assurflow.service.CatalogueService;
 import com.assurflow.service.ContratService;
 import com.assurflow.service.IntrouvableException;
+import com.assurflow.service.PrimeAConfirmerException;
 import com.assurflow.service.RegleMetierException;
 import com.assurflow.web.form.DemandeContratForm;
 import com.assurflow.web.form.Regles;
 import jakarta.validation.Valid;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
@@ -101,10 +103,15 @@ public class ClientContratController {
         return formulaire(model, form, choisi, Map.of());
     }
 
-    /** Affiche la prime estimée ; {@code action=confirmer} envoie la demande. */
+    /**
+     * Affiche la prime estimée ; {@code action=confirmer} envoie la demande si {@code primeAffichee},
+     * la prime que le client avait sous les yeux, est bien celle de la demande. Sinon le formulaire est
+     * réaffiché avec la nouvelle estimation.
+     */
     @PostMapping(DEMANDE)
     public String envoyer(@Valid @ModelAttribute("valeurs") DemandeContratForm form, BindingResult resultat,
                           @RequestParam(required = false) String action,
+                          @RequestParam(required = false) String primeAffichee,
                           @AuthenticationPrincipal CompteUtilisateur compte, Model model,
                           RedirectAttributes redirect) {
         Long clientId = clientId(compte);
@@ -117,11 +124,15 @@ public class ClientContratController {
         if (erreurs.isEmpty()) {
             try {
                 if ("confirmer".equals(action)) {
-                    Contrat contrat = contrats.demander(clientId, form.getType(), form.getGaranties(),
-                            form.getDateDebut(), form.getFrequencePaiement());
-                    redirect.addFlashAttribute("flash", new Flash("success", "Votre demande " + contrat.getNumero()
-                            + " a été envoyée. Un agent va l'étudier."));
-                    return "redirect:/client/contrats/" + contrat.getId();
+                    try {
+                        Contrat contrat = contrats.demander(clientId, form.getType(), form.getGaranties(),
+                                form.getDateDebut(), form.getFrequencePaiement(), montant(primeAffichee));
+                        redirect.addFlashAttribute("flash", new Flash("success", "Votre demande "
+                                + contrat.getNumero() + " a été envoyée. Un agent va l'étudier."));
+                        return "redirect:/client/contrats/" + contrat.getId();
+                    } catch (PrimeAConfirmerException e) {
+                        erreurs.put("formulaire", e.getMessage());
+                    }
                 }
                 model.addAttribute("primeEstimee",
                         contrats.estimerPrime(null, form.getType(), form.getGaranties()));
@@ -165,6 +176,11 @@ public class ClientContratController {
         return catalogue.tousLesTypes().stream()
                 .filter(t -> t.isActif() && t.getId().equals(id))
                 .findFirst();
+    }
+
+    /** Montant tel que le formulaire le renvoie ({@code 380.00}), ou {@code null} s'il est absent ou illisible. */
+    private static BigDecimal montant(String brut) {
+        return brut != null && brut.matches("\\d{1,12}(\\.\\d{1,2})?") ? new BigDecimal(brut) : null;
     }
 
     /** Client du compte connecté ; un compte sans profil client n'a pas de contrats. */

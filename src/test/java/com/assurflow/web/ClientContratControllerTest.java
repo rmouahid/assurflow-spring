@@ -1,6 +1,8 @@
 package com.assurflow.web;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -21,12 +23,17 @@ import com.assurflow.security.ComptesDeTest;
 import com.assurflow.service.CatalogueService;
 import com.assurflow.service.ContratService;
 import com.assurflow.service.IntrouvableException;
+import com.assurflow.service.PrimeAConfirmerException;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -71,10 +78,11 @@ class ClientContratControllerTest {
     void lesChampsForgesSontIgnores() throws Exception {
         Contrat cree = new Contrat();
         cree.setId(42L);
-        when(contrats.demander(10L, 3L, Set.of(1L), DEBUT, FrequencePaiement.ANNUELLE)).thenReturn(cree);
+        when(contrats.demander(10L, 3L, Set.of(1L), DEBUT, FrequencePaiement.ANNUELLE, new BigDecimal("380.00")))
+                .thenReturn(cree);
 
         mvc.perform(demande().param("action", "confirmer").param("garanties", "1")
-                        .param("clientId", "99").param("client.id", "99").param("agentId", "2")
+                        .param("primeAffichee", "380.00").param("clientId", "99").param("client.id", "99").param("agentId", "2")
                         .param("statut", "ACTIF").param("prime", "1").param("dateFin", "2099-01-01")
                         .param("garanties[0]", "7"))
                 .andExpect(redirectedUrl("/client/contrats/42"));
@@ -85,7 +93,25 @@ class ClientContratControllerTest {
         mvc.perform(demande().param("action", "confirmer"))
                 .andExpect(view().name("client/contrat-form"))
                 .andExpect(model().attribute("erreurs", Map.of("garanties", ContratService.AUCUNE_GARANTIE)));
-        verify(contrats, never()).demander(any(), any(), any(), any(), any());
+        verify(contrats, never()).demander(any(), any(), any(), any(), any(), any());
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"abc", "-1", "1e999999999", "380,00", "NaN"})
+    void primeAfficheeAbsenteOuIllisibleReafficheLEstimation(String affichee) throws Exception {
+        when(contrats.demander(eq(10L), eq(3L), eq(Set.of(1L)), eq(DEBUT), eq(FrequencePaiement.ANNUELLE), isNull()))
+                .thenThrow(new PrimeAConfirmerException(ContratService.PRIME_A_CONFIRMER));
+        when(contrats.estimerPrime(null, 3L, Set.of(1L))).thenReturn(new BigDecimal("380.00"));
+        MockHttpServletRequestBuilder requete = demande().param("action", "confirmer").param("garanties", "1");
+        if (affichee != null) {
+            requete.param("primeAffichee", affichee);
+        }
+
+        mvc.perform(requete)
+                .andExpect(view().name("client/contrat-form"))
+                .andExpect(model().attribute("primeEstimee", new BigDecimal("380.00")))
+                .andExpect(model().attribute("erreurs", Map.of("formulaire", ContratService.PRIME_A_CONFIRMER)));
     }
 
     @Test

@@ -9,7 +9,8 @@
     ${type} : type choisi ; ${garanties} : ses garanties actives ; ${selection} : identifiants cochés ;
     ${valeurs.<champ>} et ${erreurs.<champ>} : saisie et erreurs ;
     ${primeEstimee} : prime calculée par le service, présente quand la saisie est valide.
-    « Estimer la prime » renvoie le formulaire avec la prime ; « Confirmer » crée la demande.
+    « Estimer la prime » renvoie le formulaire avec la prime ; « Confirmer » crée la demande si la prime
+    affichée (renvoyée dans primeAffichee) est toujours celle de la saisie, sinon réaffiche la nouvelle.
 --%>
 <fmt:setLocale value="fr_FR"/>
 <div class="row justify-content-center">
@@ -88,6 +89,7 @@
             </fieldset>
 
             <c:if test="${not empty primeEstimee}">
+                <input type="hidden" name="primeAffichee" value="${primeEstimee}">
                 <div class="alert alert-info" role="status">
                     Prime estimée : <strong><fmt:formatNumber value="${primeEstimee}" minFractionDigits="2"
                                                               maxFractionDigits="2"/> € par an</strong>.

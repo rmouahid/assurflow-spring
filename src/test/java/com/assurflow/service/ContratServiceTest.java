@@ -174,7 +174,7 @@ class ContratServiceTest {
 
     @Test
     void demandeDUnClientEnAttenteSansAgentPourUnAn() {
-        Contrat c = service.demander(5L, 10L, Set.of(1L, 2L), AUJOURDHUI, FrequencePaiement.ANNUELLE);
+        Contrat c = demander(Set.of(1L, 2L), AUJOURDHUI, new BigDecimal("100"));
 
         assertThat(c.getStatut()).isEqualTo(StatutContrat.EN_ATTENTE);
         assertThat(c.getAgent()).isNull();
@@ -190,10 +190,36 @@ class ContratServiceTest {
             "2101-01-01, La date de début n'est pas valide."
     })
     void demandeRefuseeSelonLaDateDeDebut(LocalDate debut, String message) {
-        assertThatThrownBy(() -> service.demander(5L, 10L, Set.of(1L), debut, FrequencePaiement.ANNUELLE))
+        assertThatThrownBy(() -> demander(Set.of(1L), debut, new BigDecimal("74.50")))
                 .isInstanceOf(RegleMetierException.class)
                 .hasMessage(message);
         verify(contrats, never()).save(any());
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"74.50", "100.01", "0"})
+    void demandeRefuseeSiLaPrimeVueNEstPasCelleDeLaDemande(String vue) {
+        BigDecimal affichee = vue == null ? null : new BigDecimal(vue);
+
+        assertThatThrownBy(() -> demander(Set.of(1L, 2L), AUJOURDHUI, affichee))
+                .isInstanceOf(PrimeAConfirmerException.class)
+                .hasMessage(ContratService.PRIME_A_CONFIRMER);
+        verify(contrats, never()).save(any());
+    }
+
+    @Test
+    void demandeRefuseeSiUnTarifAChangeDepuisLEstimation() {
+        BigDecimal affichee = service.estimerPrime(null, 10L, Set.of(1L));
+        vol.setTarifAnnuel(new BigDecimal("45.00"));
+
+        assertThatThrownBy(() -> demander(Set.of(1L), AUJOURDHUI, affichee))
+                .isInstanceOf(PrimeAConfirmerException.class);
+        verify(contrats, never()).save(any());
+    }
+
+    private Contrat demander(Set<Long> ids, LocalDate debut, BigDecimal primeAffichee) {
+        return service.demander(5L, 10L, ids, debut, FrequencePaiement.ANNUELLE, primeAffichee);
     }
 
     @Test
