@@ -15,6 +15,7 @@ import com.assurflow.repository.ClientRepository;
 import com.assurflow.repository.UtilisateurRepository;
 import com.assurflow.web.form.InscriptionForm;
 import java.time.LocalDate;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -80,5 +81,34 @@ class CompteServiceTest {
                 .isInstanceOf(RegleMetierException.class)
                 .hasMessage("Un compte existe déjà avec cet e-mail.");
         verify(utilisateurs, never()).save(any());
+    }
+
+    private Utilisateur utilisateurAvecMotDePasse(String motDePasse) {
+        Utilisateur u = new Utilisateur();
+        u.setMotDePasseHash(encoder.encode(motDePasse));
+        when(utilisateurs.findById(7L)).thenReturn(Optional.of(u));
+        return u;
+    }
+
+    @Test
+    void ancienMotDePasseFauxRefuse() {
+        Utilisateur u = utilisateurAvecMotDePasse("Ancien123");
+        String avant = u.getMotDePasseHash();
+
+        assertThatThrownBy(() -> service.changerMotDePasse(7L, "Mauvais123", "Nouveau123"))
+                .isInstanceOf(RegleMetierException.class)
+                .hasMessage("L'ancien mot de passe est incorrect.");
+        assertThat(u.getMotDePasseHash()).isEqualTo(avant);
+    }
+
+    @Test
+    void nouveauMotDePasseHache() {
+        Utilisateur u = utilisateurAvecMotDePasse("Ancien123");
+
+        service.changerMotDePasse(7L, "Ancien123", "Nouveau123");
+
+        assertThat(u.getMotDePasseHash()).startsWith("$2a$");
+        assertThat(encoder.matches("Nouveau123", u.getMotDePasseHash())).isTrue();
+        assertThat(encoder.matches("Ancien123", u.getMotDePasseHash())).isFalse();
     }
 }
