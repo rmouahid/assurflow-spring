@@ -3,7 +3,7 @@ package com.assurflow.web;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
 
-import com.assurflow.config.SecurityConfig;
+import com.assurflow.security.ComptesDeTest;
 import jakarta.servlet.RequestDispatcher;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -12,7 +12,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(ErreurController.class)
-@Import(SecurityConfig.class)
+@Import(ComptesDeTest.class)
 class ErreurControllerTest {
 
     @Autowired
