@@ -7,8 +7,9 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface CommentaireSinistreRepository extends JpaRepository<CommentaireSinistre, Long> {
 
-    List<CommentaireSinistre> findBySinistreIdOrderByDateCreation(Long id);
+    @EntityGraph(attributePaths = "auteur")
+    List<CommentaireSinistre> findBySinistreIdOrderByDateCreationAscIdAsc(Long id);
 
     @EntityGraph(attributePaths = "auteur")
-    List<CommentaireSinistre> findBySinistreIdAndVisibleClientTrueOrderByDateCreation(Long id);
+    List<CommentaireSinistre> findBySinistreIdAndVisibleClientTrueOrderByDateCreationAscIdAsc(Long id);
 }
