@@ -228,7 +228,7 @@ class ContratServiceTest {
         proche.setDateFin(AUJOURDHUI.plusDays(30));
         Contrat lointain = contrat(StatutContrat.ACTIF);
         lointain.setId(2L);
-        when(contrats.findByClientIdOrderByDateCreationDesc(5L)).thenReturn(List.of(proche, lointain));
+        when(contrats.findByClientIdOrderByDateCreationDescIdDesc(5L)).thenReturn(List.of(proche, lointain));
 
         assertThat(service.contratsRenouvelables(5L)).containsExactly(1L);
     }

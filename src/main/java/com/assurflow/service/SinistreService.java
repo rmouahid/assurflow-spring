@@ -308,7 +308,7 @@ public class SinistreService {
 
     @Transactional(readOnly = true)
     public List<Sinistre> sinistresDuClient(Long clientId) {
-        return sinistres.findByContratClientIdOrderByDateDeclarationDesc(clientId);
+        return sinistres.findByContratClientIdOrderByDateDeclarationDescIdDesc(clientId);
     }
 
     @Transactional(readOnly = true)

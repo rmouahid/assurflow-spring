@@ -25,7 +25,7 @@ public interface ContratRepository extends JpaRepository<Contrat, Long>, JpaSpec
     Page<Contrat> findAll(Specification<Contrat> filtre, Pageable page);
 
     @EntityGraph(attributePaths = "typeAssurance")
-    List<Contrat> findByClientIdOrderByDateCreationDesc(Long clientId);
+    List<Contrat> findByClientIdOrderByDateCreationDescIdDesc(Long clientId);
 
     /** Fiche vue par l'agent : comme {@link #findDetail}, plus l'agent et le contrat d'origine. */
     @Query("""
