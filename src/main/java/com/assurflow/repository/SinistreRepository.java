@@ -12,12 +12,13 @@ import org.springframework.data.repository.query.Param;
 
 public interface SinistreRepository extends JpaRepository<Sinistre, Long> {
 
+    @EntityGraph(attributePaths = "contrat")
     List<Sinistre> findByContratClientIdOrderByDateDeclarationDesc(Long clientId);
 
     Optional<Sinistre> findByNumero(String numero);
 
-    /** Sinistres d'un contrat, du plus récent au plus ancien, avec leur garantie chargée. */
-    @EntityGraph(attributePaths = "garantie")
+    /** Sinistres d'un contrat, du plus récent au plus ancien, avec leur garantie et leurs pièces chargées. */
+    @EntityGraph(attributePaths = {"garantie", "pieces"})
     List<Sinistre> findByContratIdOrderByDateDeclarationDesc(Long contratId);
 
     /** Fiche d'un sinistre : contrat, garantie et pièces justificatives chargés. */

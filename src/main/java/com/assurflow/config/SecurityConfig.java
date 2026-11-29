@@ -1,6 +1,7 @@
 package com.assurflow.config;
 
 import com.assurflow.security.ConnexionEchecHandler;
+import com.assurflow.security.CsrfDepotPieces;
 import com.assurflow.security.RoleSuccessHandler;
 import jakarta.servlet.DispatcherType;
 import org.springframework.context.annotation.Bean;
@@ -51,6 +52,7 @@ public class SecurityConfig {
         requestCache.setMatchingRequestParameterName(null);
 
         http.authenticationManager(authenticationManager)
+                .csrf(csrf -> csrf.csrfTokenRequestHandler(new CsrfDepotPieces()))
                 .requestCache(cache -> cache.requestCache(requestCache))
                 .authorizeHttpRequests(auth -> auth
                         // Rendu des JSP (forward) et pages d'erreur : déjà contrôlés à la requête d'origine.
