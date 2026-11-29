@@ -3,6 +3,7 @@ package com.assurflow.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -80,6 +81,11 @@ class ContratServiceTest {
             return i.getArgument(0);
         });
         when(paiements.findByContratIdOrderByDateEcheance(1L)).thenAnswer(i -> List.copyOf(echeances));
+        doAnswer(i -> {
+            Iterable<Paiement> supprimees = i.getArgument(0);
+            supprimees.forEach(p -> echeances.removeIf(e -> e == p));
+            return null;
+        }).when(paiements).deleteAll(any());
 
         vol = garantie(1L, "40.00");
         incendie = garantie(2L, "25.50");
@@ -390,12 +396,100 @@ class ContratServiceTest {
 
         assertThat(c.getPrime()).isEqualTo(new BigDecimal("100.00"));
         verify(paiements).deleteAll(List.of(enAttente));
-        List<Paiement> nouvelles = echeances.stream().filter(p -> p != payee && p != enAttente).toList();
+        assertThat(echeances).contains(payee).doesNotContain(enAttente);
+        List<Paiement> nouvelles = echeances.stream().filter(p -> p != payee).toList();
         // Dix dates restantes (aujourd'hui comprise) pour 100,00 - 8,33 = 91,67 €.
         assertThat(nouvelles).hasSize(10);
         assertThat(nouvelles.getFirst().getDateEcheance()).isEqualTo(AUJOURDHUI);
         assertThat(nouvelles.getFirst().getMontant()).isEqualTo(new BigDecimal("9.16"));
         assertThat(nouvelles.getLast().getMontant()).isEqualTo(new BigDecimal("9.23"));
+    }
+
+    private void assertEcheancierCoherent(Contrat c) {
+        assertThat(echeances).extracting(Paiement::getDateEcheance).doesNotHaveDuplicates();
+        assertThat(echeances.stream().map(Paiement::getMontant).reduce(BigDecimal.ZERO, BigDecimal::add))
+                .isEqualByComparingTo(c.getPrime());
+    }
+
+    private static void payer(Paiement p) {
+        p.setStatut(StatutPaiement.PAYE);
+    }
+
+    /** Aucune, la première (datée d'aujourd'hui), une à venir payée d'avance, ou la première et la dernière. */
+    @ParameterizedTest
+    @CsvSource({
+            "MENSUELLE, '', 12", "MENSUELLE, 0, 12", "MENSUELLE, 3, 12", "MENSUELLE, 0 11, 12",
+            "TRIMESTRIELLE, '', 4", "TRIMESTRIELLE, 0, 4", "TRIMESTRIELLE, 2, 4", "TRIMESTRIELLE, 0 3, 4",
+            "ANNUELLE, '', 1", "ANNUELLE, 0, 1"})
+    void regenerationSansDateEnDoubleEtSommeEgaleALaPrime(FrequencePaiement f, String payees, int total) {
+        Contrat c = contrat(StatutContrat.EN_ATTENTE);
+        c.setFrequencePaiement(f);
+        service.activer(1L);
+        List<Paiement> reglees = Stream.of(payees.split(" ")).filter(i -> !i.isEmpty())
+                .map(i -> echeances.get(Integer.parseInt(i))).toList();
+        reglees.forEach(ContratServiceTest::payer);
+
+        service.modifierGaranties(1L, Set.of(1L, 2L));
+
+        assertThat(echeances).hasSize(total).containsAll(reglees);
+        assertEcheancierCoherent(c);
+    }
+
+    @ParameterizedTest
+    @EnumSource(FrequencePaiement.class)
+    void augmentationDeLaPrimeAvecUneEcheancePayee(FrequencePaiement f) {
+        Contrat c = contrat(StatutContrat.EN_ATTENTE);
+        c.setFrequencePaiement(f);
+        c.setPrime(new BigDecimal("74.50"));
+        service.activer(1L);
+        Paiement reglee = echeances.getFirst();
+        payer(reglee);
+
+        service.modifierGaranties(1L, Set.of(1L, 2L));
+
+        assertThat(c.getPrime()).isEqualTo(new BigDecimal("100.00"));
+        assertThat(echeances).contains(reglee);
+        assertEcheancierCoherent(c);
+    }
+
+    @ParameterizedTest
+    @EnumSource(names = {"EN_ATTENTE", "ACTIF"})
+    void memesGarantiesRienNeChange(StatutContrat statut) {
+        Contrat c = contrat(statut);
+        Paiement enAttente = echeance(StatutPaiement.EN_ATTENTE, "100.00", AUJOURDHUI.minusDays(1));
+        vol.setTarifAnnuel(new BigDecimal("500.00"));
+        vol.setActif(false);
+
+        service.modifierGaranties(1L, Set.of(1L));
+
+        assertThat(c.getPrime()).isEqualTo(new BigDecimal("100.00"));
+        assertThat(c.getGaranties()).containsExactly(vol);
+        assertThat(echeances).containsExactly(enAttente);
+        verify(paiements, never()).deleteAll(any());
+        verify(paiements, never()).save(any());
+    }
+
+    @Test
+    void garantieDesactiveeRefuseeSiLesGarantiesChangent() {
+        contrat(StatutContrat.ACTIF);
+        vol.setActif(false);
+
+        assertThatThrownBy(() -> service.modifierGaranties(1L, Set.of(1L, 2L)))
+                .hasMessage(ContratService.GARANTIE_INDISPONIBLE);
+    }
+
+    @Test
+    void sansDateLibreEtAujourdhuiPayeLeSupplementPasseAuPremierJourLibre() {
+        Contrat c = contrat(StatutContrat.ACTIF);
+        c.setFrequencePaiement(FrequencePaiement.ANNUELLE);
+        echeance(StatutPaiement.PAYE, "74.50", AUJOURDHUI);
+        echeance(StatutPaiement.PAYE, "5.00", AUJOURDHUI.plusDays(1));
+
+        service.modifierGaranties(1L, Set.of(1L, 2L));
+
+        assertThat(echeances.getLast().getDateEcheance()).isEqualTo(AUJOURDHUI.plusDays(2));
+        assertThat(echeances.getLast().getMontant()).isEqualTo(new BigDecimal("20.50"));
+        assertEcheancierCoherent(c);
     }
 
     @Test
@@ -413,12 +507,13 @@ class ContratServiceTest {
     }
 
     @Test
-    void rienARecreerQuandToutEstDejaPaye() {
-        contrat(StatutContrat.ACTIF);
+    void rienARecreerQuandLaNouvellePrimeEstDejaPayee() {
+        Contrat c = contrat(StatutContrat.ACTIF);
         echeance(StatutPaiement.PAYE, "100.00", AUJOURDHUI);
 
-        service.modifierGaranties(1L, Set.of(1L));
+        service.modifierGaranties(1L, Set.of(2L));
 
+        assertThat(c.getPrime()).isEqualTo(new BigDecimal("60.00"));
         verify(paiements, never()).save(any());
     }
 

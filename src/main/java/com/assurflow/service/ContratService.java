@@ -24,6 +24,7 @@ import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -132,13 +133,17 @@ public class ContratService {
     /**
      * Change les garanties d'un contrat {@code EN_ATTENTE} ou {@code ACTIF} et recalcule sa prime
      * aux tarifs actuels. Sur un contrat actif, les échéances en attente sont régénérées ; les
-     * échéances payées ne changent pas.
+     * échéances payées ne changent pas. Si les garanties demandées sont celles du contrat, rien ne
+     * change : la prime reste figée, même après un changement de tarif ou la désactivation d'une garantie.
      */
     @Transactional
     public Contrat modifierGaranties(Long id, Set<Long> garantieIds) {
         Contrat c = charger(id);
         if (c.getStatut() != StatutContrat.EN_ATTENTE && c.getStatut() != StatutContrat.ACTIF) {
             throw new RegleMetierException(NON_MODIFIABLE);
+        }
+        if (c.getGaranties().stream().map(Garantie::getId).collect(Collectors.toSet()).equals(garantieIds)) {
+            return c;
         }
         TypeAssurance type = types.findAvecGaranties(c.getTypeAssurance().getId())
                 .orElseThrow(() -> new RegleMetierException(TYPE_INDISPONIBLE));
@@ -350,16 +355,19 @@ public class ContratService {
 
     /**
      * Remplace les échéances en attente : le reste dû (prime - déjà payé) est réparti sur les dates du
-     * contrat qui ne sont pas passées, ou demandé aujourd'hui s'il n'en reste aucune.
+     * contrat ni passées ni déjà payées. S'il n'en reste aucune, il est demandé à la première date non
+     * payée à partir d'aujourd'hui.
      */
     private void regenererEcheances(Contrat c) {
         BigDecimal restant = c.getPrime();
         List<Paiement> enAttente = new ArrayList<>();
+        Set<LocalDate> datesPayees = new HashSet<>();
         for (Paiement p : paiements.findByContratIdOrderByDateEcheance(c.getId())) {
             if (p.getStatut() == StatutPaiement.EN_ATTENTE) {
                 enAttente.add(p);
             } else if (p.getStatut() == StatutPaiement.PAYE) {
                 restant = restant.subtract(p.getMontant());
+                datesPayees.add(p.getDateEcheance());
             }
         }
         paiements.deleteAll(enAttente);
@@ -367,8 +375,17 @@ public class ContratService {
             return;
         }
         LocalDate aujourdhui = aujourdhui();
-        List<LocalDate> dates = datesEcheances(c).stream().filter(d -> !d.isBefore(aujourdhui)).toList();
-        creerEcheances(c, dates.isEmpty() ? List.of(aujourdhui) : dates, restant);
+        List<LocalDate> dates = datesEcheances(c).stream()
+                .filter(d -> !d.isBefore(aujourdhui) && !datesPayees.contains(d))
+                .toList();
+        if (dates.isEmpty()) {
+            LocalDate libre = aujourdhui;
+            while (datesPayees.contains(libre)) {
+                libre = libre.plusDays(1);
+            }
+            dates = List.of(libre);
+        }
+        creerEcheances(c, dates, restant);
     }
 
     /**
