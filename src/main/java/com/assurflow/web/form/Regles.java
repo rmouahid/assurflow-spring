@@ -38,6 +38,9 @@ public final class Regles {
     public static final String PRIX_BASE = "Le prix de base doit être positif.";
     public static final String GARANTIES = "Choisissez au moins une garantie.";
 
+    public static final String CLIENT = "Le client est obligatoire.";
+    public static final String TYPE_ASSURANCE = "Le type d'assurance est obligatoire.";
+
     public static final String ANCIEN_OBLIGATOIRE = "L'ancien mot de passe est obligatoire.";
     public static final String NOUVEAU_IDENTIQUE = "Le nouveau mot de passe doit être différent de l'ancien.";
 }

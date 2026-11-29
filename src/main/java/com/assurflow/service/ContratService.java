@@ -15,6 +15,10 @@ import com.assurflow.repository.GarantieRepository;
 import com.assurflow.repository.PaiementRepository;
 import com.assurflow.repository.TypeAssuranceRepository;
 import com.assurflow.repository.UtilisateurRepository;
+import com.assurflow.service.dto.ContratFiltre;
+import com.assurflow.util.Page;
+import jakarta.persistence.criteria.Join;
+import jakarta.persistence.criteria.Predicate;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Clock;
@@ -23,9 +27,15 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -46,17 +56,31 @@ public class ContratService {
             "Une garantie choisie n'est pas disponible pour ce type d'assurance.";
     public static final String FREQUENCE_OBLIGATOIRE = "Choisissez une fréquence de paiement.";
     public static final String DATE_DEBUT_OBLIGATOIRE = "La date de début est obligatoire.";
+    public static final String DATE_DEBUT_INVALIDE = "La date de début n'est pas valide.";
+    public static final String DATE_FIN_INVALIDE = "La date de fin n'est pas valide.";
     public static final String DATE_FIN_AVANT_DEBUT = "La date de fin doit être après la date de début.";
     public static final String MOTIF_OBLIGATOIRE = "Le motif est obligatoire.";
     public static final String MOTIF_TROP_LONG = "Le motif ne doit pas dépasser 500 caractères.";
     public static final String NON_MODIFIABLE = "Ce contrat ne peut plus être modifié.";
     public static final String DEJA_RENOUVELE = "Ce contrat a déjà été renouvelé.";
     public static final String PAS_ENCORE_RENOUVELABLE = "Ce contrat ne peut pas encore être renouvelé.";
+    public static final String SEULES_GARANTIES = "Sur un contrat actif, seules les garanties peuvent être modifiées.";
 
     /** Un contrat actif devient renouvelable à 60 jours de sa date de fin. */
     public static final int DELAI_RENOUVELLEMENT_JOURS = 60;
 
     private static final int MOTIF_MAX = 500;
+    /* Bornes des dates saisies : au-delà, ni la durée par défaut ni la base ne peuvent les traiter. */
+    private static final LocalDate DATE_MIN = LocalDate.of(1900, 1, 1);
+    private static final LocalDate DEBUT_MAX = LocalDate.of(2100, 12, 31);
+    private static final Sort PLUS_RECENTS = Sort.by(Sort.Order.desc("dateCreation"), Sort.Order.desc("id"));
+
+    /* Statuts de départ de chaque action : lus par l'action elle-même et par actionsPossibles. */
+    private static final Set<StatutContrat> MODIFIABLES = EnumSet.of(StatutContrat.EN_ATTENTE, StatutContrat.ACTIF);
+    private static final Set<StatutContrat> EN_DEMANDE = EnumSet.of(StatutContrat.EN_ATTENTE);
+    private static final Set<StatutContrat> SUSPENDABLES = EnumSet.of(StatutContrat.ACTIF);
+    private static final Set<StatutContrat> REACTIVABLES = EnumSet.of(StatutContrat.SUSPENDU);
+    private static final Set<StatutContrat> EN_COURS = EnumSet.of(StatutContrat.ACTIF, StatutContrat.SUSPENDU);
 
     private final ContratRepository contrats;
     private final PaiementRepository paiements;
@@ -95,6 +119,128 @@ public class ContratService {
                 .setScale(2, RoundingMode.HALF_UP);
     }
 
+    // --- Consultation ---
+
+    /**
+     * Contrats correspondant à tous les critères renseignés, du plus récent au plus ancien, par pages
+     * de {@link Page#TAILLE}, avec leur client, son utilisateur et leur type chargés. Le texte cherche
+     * dans le numéro du contrat, le numéro client, le nom et le prénom du client.
+     */
+    @Transactional(readOnly = true)
+    public Page<Contrat> rechercher(ContratFiltre filtre, int numero) {
+        var resultat = contrats.findAll(criteres(filtre), PageRequest.of(numero, Page.TAILLE, PLUS_RECENTS));
+        return new Page<>(resultat.getContent(), numero, Page.TAILLE, resultat.getTotalElements());
+    }
+
+    private static Specification<Contrat> criteres(ContratFiltre f) {
+        return (c, requete, cb) -> {
+            List<Predicate> conditions = new ArrayList<>();
+            if (f.texte() != null && !f.texte().isBlank()) {
+                String motif = "%" + f.texte().trim().toLowerCase(Locale.ROOT) + "%";
+                Join<Contrat, Client> client = c.join("client");
+                Join<Client, Utilisateur> u = client.join("utilisateur");
+                conditions.add(cb.or(cb.like(cb.lower(c.get("numero")), motif),
+                        cb.like(cb.lower(client.get("numeroClient")), motif),
+                        cb.like(cb.lower(cb.concat(cb.concat(u.get("prenom"), " "), u.get("nom"))), motif),
+                        cb.like(cb.lower(cb.concat(cb.concat(u.get("nom"), " "), u.get("prenom"))), motif)));
+            }
+            if (f.typeId() != null) {
+                conditions.add(cb.equal(c.get("typeAssurance").get("id"), f.typeId()));
+            }
+            if (f.statut() != null) {
+                conditions.add(cb.equal(c.get("statut"), f.statut()));
+            }
+            if (f.debutDu() != null) {
+                conditions.add(cb.greaterThanOrEqualTo(c.get("dateDebut"), f.debutDu()));
+            }
+            if (f.debutAu() != null) {
+                conditions.add(cb.lessThanOrEqualTo(c.get("dateDebut"), f.debutAu()));
+            }
+            return cb.and(conditions.toArray(Predicate[]::new));
+        };
+    }
+
+    /**
+     * Fiche d'un contrat : client, utilisateur, type, garanties, agent et contrat d'origine chargés.
+     *
+     * @throws IntrouvableException si le contrat n'existe pas
+     */
+    @Transactional(readOnly = true)
+    public Contrat trouver(Long id) {
+        return contrats.findFiche(id).orElseThrow(() -> new IntrouvableException(CONTRAT_INTROUVABLE));
+    }
+
+    /** Échéances du contrat, par date. */
+    @Transactional(readOnly = true)
+    public List<Paiement> echeances(Long contratId) {
+        return paiements.findByContratIdOrderByDateEcheance(contratId);
+    }
+
+    /** Contrat qui renouvelle celui-ci, s'il existe. */
+    @Transactional(readOnly = true)
+    public Optional<Contrat> renouvellement(Long contratId) {
+        return contrats.findByContratOrigineId(contratId);
+    }
+
+    /** Contrats d'un client, du plus récent au plus ancien, avec leur type chargé. */
+    @Transactional(readOnly = true)
+    public List<Contrat> contratsDuClient(Long clientId) {
+        return contrats.findByClientIdOrderByDateCreationDesc(clientId);
+    }
+
+    /**
+     * Actions permises sur le contrat dans son état actuel, parmi {@code modifier}, {@code activer},
+     * {@code refuser}, {@code suspendre}, {@code reactiver}, {@code resilier} et {@code renouveler}.
+     * Les écrans ne proposent qu'elles ; chaque action revérifie ses règles à l'exécution.
+     */
+    @Transactional(readOnly = true)
+    public List<String> actionsPossibles(Contrat c) {
+        List<String> actions = new ArrayList<>();
+        StatutContrat statut = c.getStatut();
+        if (MODIFIABLES.contains(statut)) {
+            actions.add("modifier");
+        }
+        if (EN_DEMANDE.contains(statut)) {
+            actions.add("activer");
+            actions.add("refuser");
+        }
+        if (SUSPENDABLES.contains(statut)) {
+            actions.add("suspendre");
+        }
+        if (REACTIVABLES.contains(statut)) {
+            actions.add("reactiver");
+        }
+        if (EN_COURS.contains(statut)) {
+            actions.add("resilier");
+        }
+        try {
+            preparerRenouvellement(c);
+            actions.add("renouveler");
+        } catch (RegleMetierException e) {
+            // renouvellement non permis : l'action n'est pas proposée
+        }
+        return actions;
+    }
+
+    /**
+     * Prime annuelle qu'aurait le contrat avec ce type et ces garanties ; rien n'est enregistré.
+     * Pour un contrat existant dont ni le type ni les garanties ne changent, c'est sa prime figée.
+     *
+     * @param contratId contrat en cours de modification, ou {@code null} pour un nouveau contrat
+     */
+    @Transactional(readOnly = true)
+    public BigDecimal estimerPrime(Long contratId, Long typeId, Set<Long> garantieIds) {
+        Contrat c = contratId == null ? null : trouver(contratId);
+        boolean memeType = c != null && c.getTypeAssurance().getId().equals(typeId);
+        if (memeType && memesGaranties(c, garantieIds)) {
+            return c.getPrime();
+        }
+        TypeAssurance type = types.findAvecGaranties(typeId)
+                .filter(t -> memeType || t.isActif())
+                .orElseThrow(() -> new RegleMetierException(TYPE_INDISPONIBLE));
+        return calculerPrime(type, garantiesChoisies(garantieIds, type));
+    }
+
     // --- Création et modification ---
 
     /**
@@ -109,25 +255,52 @@ public class ContratService {
                          LocalDate dateFin, FrequencePaiement f, Long agentId) {
         Client client = clients.findById(clientId)
                 .orElseThrow(() -> new RegleMetierException(CLIENT_INTROUVABLE));
-        Utilisateur agent = agentId == null ? null : utilisateurs.findById(agentId)
-                .orElseThrow(() -> new RegleMetierException(AGENT_INTROUVABLE));
-        TypeAssurance type = types.findAvecGaranties(typeId)
-                .filter(TypeAssurance::isActif)
-                .orElseThrow(() -> new RegleMetierException(TYPE_INDISPONIBLE));
+        Utilisateur agent = agentId == null ? null : agentExistant(agentId);
+        TypeAssurance type = typeActif(typeId);
         Set<Garantie> choisies = garantiesChoisies(garantieIds, type);
-        if (f == null) {
-            throw new RegleMetierException(FREQUENCE_OBLIGATOIRE);
-        }
-        if (dateDebut == null) {
-            throw new RegleMetierException(DATE_DEBUT_OBLIGATOIRE);
-        }
-        LocalDate fin = dateFin != null ? dateFin : finParDefaut(dateDebut);
-        if (!fin.isAfter(dateDebut)) {
-            throw new RegleMetierException(DATE_FIN_AVANT_DEBUT);
-        }
+        LocalDate fin = finVerifiee(dateDebut, dateFin, f);
         Contrat c = nouveauContrat(client, type, choisies, dateDebut, fin, f);
         c.setAgent(agent);
         return contrats.save(c);
+    }
+
+    /**
+     * Modifie un contrat : tout sauf le client tant qu'il est {@code EN_ATTENTE} ; les garanties
+     * seulement s'il est {@code ACTIF} (type, dates et fréquence doivent alors être ceux du contrat,
+     * ou {@code null}). La prime n'est recalculée que si le type ou les garanties changent ; les
+     * échéances d'un contrat actif sont alors régénérées.
+     *
+     * @param dateFin {@code null} pour la durée par défaut
+     */
+    @Transactional
+    public Contrat modifier(Long id, Long typeId, Set<Long> garantieIds, LocalDate dateDebut,
+                            LocalDate dateFin, FrequencePaiement f) {
+        Contrat c = charger(id);
+        if (!MODIFIABLES.contains(c.getStatut())) {
+            throw new RegleMetierException(NON_MODIFIABLE);
+        }
+        if (c.getStatut() == StatutContrat.ACTIF) {
+            if (autreValeur(typeId, c.getTypeAssurance().getId()) || autreValeur(dateDebut, c.getDateDebut())
+                    || autreValeur(dateFin, c.getDateFin()) || autreValeur(f, c.getFrequencePaiement())) {
+                throw new RegleMetierException(SEULES_GARANTIES);
+            }
+            changerGaranties(c, garantieIds);
+            return c;
+        }
+        LocalDate fin = finVerifiee(dateDebut, dateFin, f);
+        if (Objects.equals(typeId, c.getTypeAssurance().getId())) {
+            changerGaranties(c, garantieIds);
+        } else {
+            TypeAssurance type = typeActif(typeId);
+            Set<Garantie> choisies = garantiesChoisies(garantieIds, type);
+            c.setTypeAssurance(type);
+            c.setGaranties(choisies);
+            c.setPrime(calculerPrime(type, choisies));
+        }
+        c.setDateDebut(dateDebut);
+        c.setDateFin(fin);
+        c.setFrequencePaiement(f);
+        return c;
     }
 
     /**
@@ -139,11 +312,16 @@ public class ContratService {
     @Transactional
     public Contrat modifierGaranties(Long id, Set<Long> garantieIds) {
         Contrat c = charger(id);
-        if (c.getStatut() != StatutContrat.EN_ATTENTE && c.getStatut() != StatutContrat.ACTIF) {
+        if (!MODIFIABLES.contains(c.getStatut())) {
             throw new RegleMetierException(NON_MODIFIABLE);
         }
-        if (c.getGaranties().stream().map(Garantie::getId).collect(Collectors.toSet()).equals(garantieIds)) {
-            return c;
+        changerGaranties(c, garantieIds);
+        return c;
+    }
+
+    private void changerGaranties(Contrat c, Set<Long> garantieIds) {
+        if (memesGaranties(c, garantieIds)) {
+            return;
         }
         TypeAssurance type = types.findAvecGaranties(c.getTypeAssurance().getId())
                 .orElseThrow(() -> new RegleMetierException(TYPE_INDISPONIBLE));
@@ -153,26 +331,33 @@ public class ContratService {
         if (c.getStatut() == StatutContrat.ACTIF) {
             regenererEcheances(c);
         }
-        return c;
     }
 
     // --- Transitions de statut ---
 
-    /** {@code EN_ATTENTE → ACTIF} : génère les échéances de paiement. */
+    /**
+     * {@code EN_ATTENTE → ACTIF} : génère les échéances de paiement. L'agent qui valide devient
+     * l'agent du contrat s'il n'en avait pas.
+     */
     @Transactional
-    public Contrat activer(Long id) {
+    public Contrat activer(Long id, Long agentId) {
         Contrat c = charger(id);
-        changerStatut(c, EnumSet.of(StatutContrat.EN_ATTENTE), StatutContrat.ACTIF);
+        changerStatut(c, EN_DEMANDE, StatutContrat.ACTIF);
+        rattacherAgent(c, agentId);
         c.setMotifStatut(null);
         creerEcheances(c, datesEcheances(c), c.getPrime());
         return c;
     }
 
-    /** {@code EN_ATTENTE → RESILIE} : demande refusée, motif obligatoire. */
+    /**
+     * {@code EN_ATTENTE → RESILIE} : demande refusée, motif obligatoire. L'agent qui refuse devient
+     * l'agent du contrat s'il n'en avait pas.
+     */
     @Transactional
-    public Contrat refuserDemande(Long id, String motif) {
+    public Contrat refuserDemande(Long id, Long agentId, String motif) {
         Contrat c = charger(id);
-        changerStatut(c, EnumSet.of(StatutContrat.EN_ATTENTE), StatutContrat.RESILIE, motif);
+        changerStatut(c, EN_DEMANDE, StatutContrat.RESILIE, motif);
+        rattacherAgent(c, agentId);
         return c;
     }
 
@@ -180,7 +365,7 @@ public class ContratService {
     @Transactional
     public Contrat suspendre(Long id, String motif) {
         Contrat c = charger(id);
-        changerStatut(c, EnumSet.of(StatutContrat.ACTIF), StatutContrat.SUSPENDU, motif);
+        changerStatut(c, SUSPENDABLES, StatutContrat.SUSPENDU, motif);
         return c;
     }
 
@@ -188,7 +373,7 @@ public class ContratService {
     @Transactional
     public Contrat reactiver(Long id) {
         Contrat c = charger(id);
-        changerStatut(c, EnumSet.of(StatutContrat.SUSPENDU), StatutContrat.ACTIF);
+        changerStatut(c, REACTIVABLES, StatutContrat.ACTIF);
         c.setMotifStatut(null);
         return c;
     }
@@ -197,7 +382,7 @@ public class ContratService {
     @Transactional
     public Contrat resilier(Long id, String motif) {
         Contrat c = charger(id);
-        changerStatut(c, EnumSet.of(StatutContrat.ACTIF, StatutContrat.SUSPENDU), StatutContrat.RESILIE, motif);
+        changerStatut(c, EN_COURS, StatutContrat.RESILIE, motif);
         for (Paiement p : paiements.findByContratIdOrderByDateEcheance(c.getId())) {
             if (p.getStatut() == StatutPaiement.EN_ATTENTE) {
                 p.setStatut(StatutPaiement.ANNULE);
@@ -213,10 +398,9 @@ public class ContratService {
      */
     @Transactional
     public int expirerContratsEchus() {
-        Set<StatutContrat> enCours = EnumSet.of(StatutContrat.ACTIF, StatutContrat.SUSPENDU);
-        List<Contrat> echus = contrats.findByStatutInAndDateFinBefore(enCours, aujourdhui());
+        List<Contrat> echus = contrats.findByStatutInAndDateFinBefore(EN_COURS, aujourdhui());
         for (Contrat c : echus) {
-            changerStatut(c, enCours, StatutContrat.EXPIRE);
+            changerStatut(c, EN_COURS, StatutContrat.EXPIRE);
         }
         return echus.size();
     }
@@ -236,19 +420,33 @@ public class ContratService {
     @Transactional
     public Contrat renouveler(Long id) {
         Contrat ancien = charger(id);
+        Reprise reprise = preparerRenouvellement(ancien);
         LocalDate aujourdhui = aujourdhui();
         boolean expire = ancien.getStatut() == StatutContrat.EXPIRE;
+        LocalDate debut = expire ? aujourdhui : ancien.getDateFin().plusDays(1);
+        Contrat nouveau = nouveauContrat(ancien.getClient(), reprise.type(), reprise.garanties(), debut,
+                finParDefaut(debut), ancien.getFrequencePaiement());
+        nouveau.setAgent(ancien.getAgent());
+        nouveau.setContratOrigine(ancien);
+        return contrats.save(nouveau);
+    }
+
+    /** Type et garanties que reprendrait le renouvellement. */
+    private record Reprise(TypeAssurance type, Set<Garantie> garanties) {
+    }
+
+    /** Toutes les conditions du renouvellement, vérifiées sans rien modifier. */
+    private Reprise preparerRenouvellement(Contrat ancien) {
+        boolean expire = ancien.getStatut() == StatutContrat.EXPIRE;
         boolean bientotEchu = ancien.getStatut() == StatutContrat.ACTIF
-                && !ancien.getDateFin().isAfter(aujourdhui.plusDays(DELAI_RENOUVELLEMENT_JOURS));
+                && !ancien.getDateFin().isAfter(aujourdhui().plusDays(DELAI_RENOUVELLEMENT_JOURS));
         if (!expire && !bientotEchu) {
             throw new RegleMetierException(PAS_ENCORE_RENOUVELABLE);
         }
         if (contrats.existsByContratOrigineId(ancien.getId())) {
             throw new RegleMetierException(DEJA_RENOUVELE);
         }
-        TypeAssurance type = types.findAvecGaranties(ancien.getTypeAssurance().getId())
-                .filter(TypeAssurance::isActif)
-                .orElseThrow(() -> new RegleMetierException(TYPE_INDISPONIBLE));
+        TypeAssurance type = typeActif(ancien.getTypeAssurance().getId());
         Set<Garantie> reprises = new HashSet<>();
         for (Garantie g : ancien.getGaranties()) {
             if (g.isActif() && type.getGarantiesDisponibles().contains(g)) {
@@ -258,12 +456,7 @@ public class ContratService {
         if (reprises.isEmpty()) {
             throw new RegleMetierException(AUCUNE_GARANTIE);
         }
-        LocalDate debut = expire ? aujourdhui : ancien.getDateFin().plusDays(1);
-        Contrat nouveau = nouveauContrat(ancien.getClient(), type, reprises, debut, finParDefaut(debut),
-                ancien.getFrequencePaiement());
-        nouveau.setAgent(ancien.getAgent());
-        nouveau.setContratOrigine(ancien);
-        return contrats.save(nouveau);
+        return new Reprise(type, reprises);
     }
 
     // --- Règles communes ---
@@ -272,6 +465,17 @@ public class ContratService {
     private Contrat charger(Long id) {
         return contrats.findPourModification(id)
                 .orElseThrow(() -> new RegleMetierException(CONTRAT_INTROUVABLE));
+    }
+
+    private Utilisateur agentExistant(Long id) {
+        return utilisateurs.findById(id).orElseThrow(() -> new RegleMetierException(AGENT_INTROUVABLE));
+    }
+
+    /** L'agent qui décide d'une demande devient l'agent du contrat, s'il n'en avait pas. */
+    private void rattacherAgent(Contrat c, Long agentId) {
+        if (c.getAgent() == null && agentId != null) {
+            c.setAgent(agentExistant(agentId));
+        }
     }
 
     /** Applique la transition si le statut actuel fait partie de ceux acceptés par l'action. */
@@ -300,6 +504,54 @@ public class ContratService {
         }
     }
 
+    private TypeAssurance typeActif(Long id) {
+        return types.findAvecGaranties(id)
+                .filter(TypeAssurance::isActif)
+                .orElseThrow(() -> new RegleMetierException(TYPE_INDISPONIBLE));
+    }
+
+    /** Vrai si une date de début saisie est dans les bornes acceptées (1900 à 2100). */
+    public static boolean dateDebutAcceptee(LocalDate date) {
+        return !date.isBefore(DATE_MIN) && !date.isAfter(DEBUT_MAX);
+    }
+
+    /** Vrai si une date de fin saisie est dans les bornes : un an de plus que pour le début. */
+    public static boolean dateFinAcceptee(LocalDate date) {
+        return !date.isBefore(DATE_MIN) && !date.isAfter(DEBUT_MAX.plusYears(1));
+    }
+
+    /**
+     * Fréquence et date de début présentes, dates dans les bornes, date de fin après le début ;
+     * renvoie la date de fin retenue.
+     */
+    private static LocalDate finVerifiee(LocalDate dateDebut, LocalDate dateFin, FrequencePaiement f) {
+        if (f == null) {
+            throw new RegleMetierException(FREQUENCE_OBLIGATOIRE);
+        }
+        if (dateDebut == null) {
+            throw new RegleMetierException(DATE_DEBUT_OBLIGATOIRE);
+        }
+        if (!dateDebutAcceptee(dateDebut)) {
+            throw new RegleMetierException(DATE_DEBUT_INVALIDE);
+        }
+        if (dateFin != null && !dateFinAcceptee(dateFin)) {
+            throw new RegleMetierException(DATE_FIN_INVALIDE);
+        }
+        LocalDate fin = dateFin != null ? dateFin : finParDefaut(dateDebut);
+        if (!fin.isAfter(dateDebut)) {
+            throw new RegleMetierException(DATE_FIN_AVANT_DEBUT);
+        }
+        return fin;
+    }
+
+    private static boolean autreValeur(Object demandee, Object actuelle) {
+        return demandee != null && !demandee.equals(actuelle);
+    }
+
+    private static boolean memesGaranties(Contrat c, Set<Long> ids) {
+        return c.getGaranties().stream().map(Garantie::getId).collect(Collectors.toSet()).equals(ids);
+    }
+
     /** Au moins une garantie ; chacune est active et fait partie des garanties disponibles du type. */
     private Set<Garantie> garantiesChoisies(Set<Long> ids, TypeAssurance type) {
         if (ids == null || ids.isEmpty()) {
@@ -307,6 +559,9 @@ public class ContratService {
         }
         Set<Garantie> choisies = new HashSet<>();
         for (Long id : ids) {
+            if (id == null) { // valeur vide dans la saisie
+                throw new RegleMetierException(GARANTIE_INDISPONIBLE);
+            }
             choisies.add(garanties.findById(id)
                     .filter(Garantie::isActif)
                     .filter(g -> type.getGarantiesDisponibles().contains(g))

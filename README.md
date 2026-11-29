@@ -18,7 +18,8 @@ La version J2EE et la documentation de conception vivent dans le dépôt
 
 > **Projet en construction.** Cette version reprend la version J2EE fonctionnalité par
 > fonctionnalité. Disponibles : comptes (inscription, connexion, profil, gestion des
-> utilisateurs) et catalogue (types d'assurance, garanties).
+> utilisateurs), catalogue (types d'assurance, garanties) et, côté agent, contrats et fiches
+> clients.
 
 ## Lancer l'application
 

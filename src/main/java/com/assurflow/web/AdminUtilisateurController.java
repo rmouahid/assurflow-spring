@@ -161,7 +161,7 @@ public class AdminUtilisateurController {
         }
     }
 
-    private static int numeroPage(String brut) {
+    static int numeroPage(String brut) {
         try {
             return Math.min(Math.max(0, Integer.parseInt(brut.trim())), 100_000);
         } catch (NumberFormatException e) {

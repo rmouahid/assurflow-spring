@@ -7,14 +7,39 @@ import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-public interface ContratRepository extends JpaRepository<Contrat, Long> {
+public interface ContratRepository extends JpaRepository<Contrat, Long>, JpaSpecificationExecutor<Contrat> {
 
+    /** Recherche paginée : client, utilisateur du client et type chargés pour la liste. */
+    @Override
+    @EntityGraph(attributePaths = {"client", "client.utilisateur", "typeAssurance"})
+    Page<Contrat> findAll(Specification<Contrat> filtre, Pageable page);
+
+    @EntityGraph(attributePaths = "typeAssurance")
     List<Contrat> findByClientIdOrderByDateCreationDesc(Long clientId);
+
+    /** Fiche vue par l'agent : comme {@link #findDetail}, plus l'agent et le contrat d'origine. */
+    @Query("""
+            select distinct c from Contrat c
+            join fetch c.client cl
+            join fetch cl.utilisateur
+            join fetch c.typeAssurance
+            left join fetch c.garanties
+            left join fetch c.agent
+            left join fetch c.contratOrigine
+            where c.id = :id""")
+    Optional<Contrat> findFiche(@Param("id") Long id);
+
+    Optional<Contrat> findByContratOrigineId(Long contratId);
 
     Optional<Contrat> findByNumero(String numero);
 
