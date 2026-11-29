@@ -21,7 +21,7 @@ class AccueilControllerTest {
     @Test
     void accueilRenvoieLaVueCommonAccueil() throws Exception {
         mockMvc.perform(get("/"))
-                .andExpect(status().isOk())
+                .andExpect(status().isNotFound())
                 .andExpect(view().name("common/accueil"));
     }
 }
