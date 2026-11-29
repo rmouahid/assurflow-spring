@@ -133,6 +133,7 @@
                     <th scope="col">Échéance</th>
                     <th scope="col" class="text-end">Montant</th>
                     <th scope="col">Statut</th>
+                    <th scope="col">Enregistrement</th>
                 </tr>
                 </thead>
                 <tbody>
@@ -143,6 +144,7 @@
                         <td class="text-end text-nowrap"><fmt:formatNumber value="${p.montant}" minFractionDigits="2"
                                                                            maxFractionDigits="2"/> €</td>
                         <td><%@ include file="/WEB-INF/views/agent/_paiement-statut.jsp" %></td>
+                        <td><%@ include file="/WEB-INF/views/agent/_paiement-form.jsp" %></td>
                     </tr>
                 </c:forEach>
                 </tbody>

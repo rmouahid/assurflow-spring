@@ -2,6 +2,7 @@ package com.assurflow.web;
 
 import com.assurflow.model.Contrat;
 import com.assurflow.model.Garantie;
+import com.assurflow.model.ModePaiement;
 import com.assurflow.model.StatutContrat;
 import com.assurflow.model.TypeAssurance;
 import com.assurflow.security.CompteUtilisateur;
@@ -102,6 +103,8 @@ public class AgentContratController {
         model.addAttribute("sinistres", sinistres.sinistresDuContrat(id));
         model.addAttribute("renouvellement", contrats.renouvellement(id).orElse(null));
         model.addAttribute("actions", contrats.actionsPossibles(contrat));
+        model.addAttribute("modesPaiement", ModePaiement.values());
+        model.addAttribute("aujourdhui", LocalDate.now());
         model.addAttribute("formatDate", FORMAT_DATE);
         return VUE_FICHE;
     }
