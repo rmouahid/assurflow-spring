@@ -145,6 +145,94 @@ class ContratServiceTest {
         return service.creer(5L, 10L, ids, debut, fin, FrequencePaiement.MENSUELLE, 7L);
     }
 
+    // --- Espace client ---
+
+    @Test
+    void trouverPourClientRendLeContratDuClient() {
+        Contrat c = contrat(StatutContrat.ACTIF);
+        when(contrats.findDetail(1L)).thenReturn(Optional.of(c));
+
+        assertThat(service.trouverPourClient(1L, 5L)).isSameAs(c);
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(longs = 6L)
+    void contratDUnAutreClientIntrouvable(Long autreClient) {
+        Contrat c = contrat(StatutContrat.ACTIF);
+        when(contrats.findDetail(1L)).thenReturn(Optional.of(c));
+
+        assertThatThrownBy(() -> service.trouverPourClient(1L, autreClient))
+                .isInstanceOf(IntrouvableException.class)
+                .hasMessage(ContratService.CONTRAT_INTROUVABLE);
+    }
+
+    @Test
+    void contratInexistantIntrouvablePourLeClient() {
+        assertThatThrownBy(() -> service.trouverPourClient(99L, 5L)).isInstanceOf(IntrouvableException.class);
+    }
+
+    @Test
+    void demandeDUnClientEnAttenteSansAgentPourUnAn() {
+        Contrat c = demander(Set.of(1L, 2L), AUJOURDHUI, new BigDecimal("100"));
+
+        assertThat(c.getStatut()).isEqualTo(StatutContrat.EN_ATTENTE);
+        assertThat(c.getAgent()).isNull();
+        assertThat(c.getDateFin()).isEqualTo(AUJOURDHUI.plusYears(1).minusDays(1));
+        assertThat(c.getPrime()).isEqualTo(new BigDecimal("100.00"));
+    }
+
+    @ParameterizedTest
+    @CsvSource(nullValues = "-", value = {
+            "-, La date de début est obligatoire.",
+            "2026-11-28, La date de début ne peut pas être passée.",
+            "1800-01-01, La date de début ne peut pas être passée.",
+            "2101-01-01, La date de début n'est pas valide."
+    })
+    void demandeRefuseeSelonLaDateDeDebut(LocalDate debut, String message) {
+        assertThatThrownBy(() -> demander(Set.of(1L), debut, new BigDecimal("74.50")))
+                .isInstanceOf(RegleMetierException.class)
+                .hasMessage(message);
+        verify(contrats, never()).save(any());
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"74.50", "100.01", "0"})
+    void demandeRefuseeSiLaPrimeVueNEstPasCelleDeLaDemande(String vue) {
+        BigDecimal affichee = vue == null ? null : new BigDecimal(vue);
+
+        assertThatThrownBy(() -> demander(Set.of(1L, 2L), AUJOURDHUI, affichee))
+                .isInstanceOf(PrimeAConfirmerException.class)
+                .hasMessage(ContratService.PRIME_A_CONFIRMER);
+        verify(contrats, never()).save(any());
+    }
+
+    @Test
+    void demandeRefuseeSiUnTarifAChangeDepuisLEstimation() {
+        BigDecimal affichee = service.estimerPrime(null, 10L, Set.of(1L));
+        vol.setTarifAnnuel(new BigDecimal("45.00"));
+
+        assertThatThrownBy(() -> demander(Set.of(1L), AUJOURDHUI, affichee))
+                .isInstanceOf(PrimeAConfirmerException.class);
+        verify(contrats, never()).save(any());
+    }
+
+    private Contrat demander(Set<Long> ids, LocalDate debut, BigDecimal primeAffichee) {
+        return service.demander(5L, 10L, ids, debut, FrequencePaiement.ANNUELLE, primeAffichee);
+    }
+
+    @Test
+    void seulsLesContratsRenouvelablesSontSignales() {
+        Contrat proche = contrat(StatutContrat.ACTIF);
+        proche.setDateFin(AUJOURDHUI.plusDays(30));
+        Contrat lointain = contrat(StatutContrat.ACTIF);
+        lointain.setId(2L);
+        when(contrats.findByClientIdOrderByDateCreationDesc(5L)).thenReturn(List.of(proche, lointain));
+
+        assertThat(service.contratsRenouvelables(5L)).containsExactly(1L);
+    }
+
     // --- Prime et création ---
 
     @Test
