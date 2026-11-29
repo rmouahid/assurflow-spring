@@ -13,7 +13,7 @@
 
     <groupId>com.assurflow</groupId>
     <artifactId>assurflow-spring</artifactId>
-    <version>1.0.0-SNAPSHOT</version>
+    <version>1.0.0</version>
     <packaging>war</packaging>
     <name>assurflow-spring</name>
     <description>AssurFlow, version Spring Boot</description>
