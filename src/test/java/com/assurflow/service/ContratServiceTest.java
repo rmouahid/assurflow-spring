@@ -617,4 +617,129 @@ class ContratServiceTest {
 
         assertThatThrownBy(() -> service.renouveler(1L)).hasMessage(ContratService.TYPE_INDISPONIBLE);
     }
+
+    // --- Modification complète ---
+
+    private TypeAssurance autreType(Garantie... disponibles) {
+        TypeAssurance autre = new TypeAssurance();
+        autre.setId(11L);
+        autre.setPrixBase(new BigDecimal("10.00"));
+        autre.setGarantiesDisponibles(new HashSet<>(Set.of(disponibles)));
+        when(types.findAvecGaranties(11L)).thenReturn(Optional.of(autre));
+        return autre;
+    }
+
+    @Test
+    void contratEnAttenteEntierementModifiable() {
+        Contrat c = contrat(StatutContrat.EN_ATTENTE);
+        TypeAssurance autre = autreType(incendie);
+
+        service.modifier(1L, 11L, Set.of(2L), AUJOURDHUI.plusDays(3), null, FrequencePaiement.ANNUELLE);
+
+        assertThat(c.getTypeAssurance()).isSameAs(autre);
+        assertThat(c.getGaranties()).containsExactly(incendie);
+        assertThat(c.getPrime()).isEqualTo(new BigDecimal("35.50"));
+        assertThat(c.getDateDebut()).isEqualTo(AUJOURDHUI.plusDays(3));
+        assertThat(c.getDateFin()).isEqualTo(AUJOURDHUI.plusDays(3).plusYears(1).minusDays(1));
+        assertThat(c.getFrequencePaiement()).isEqualTo(FrequencePaiement.ANNUELLE);
+        verify(paiements, never()).save(any());
+    }
+
+    @Test
+    void primeFigeeSiNiLeTypeNiLesGarantiesNeChangent() {
+        Contrat c = contrat(StatutContrat.EN_ATTENTE);
+
+        service.modifier(1L, 10L, Set.of(1L), AUJOURDHUI, AUJOURDHUI.plusMonths(6), FrequencePaiement.ANNUELLE);
+
+        assertThat(c.getPrime()).isEqualTo(new BigDecimal("100.00"));
+        assertThat(c.getDateFin()).isEqualTo(AUJOURDHUI.plusMonths(6));
+    }
+
+    @Test
+    void modificationRefuseeSansRienChanger() {
+        Contrat c = contrat(StatutContrat.EN_ATTENTE);
+        autreType(incendie);
+
+        assertThatThrownBy(() -> service.modifier(1L, 11L, Set.of(2L), AUJOURDHUI, AUJOURDHUI,
+                FrequencePaiement.ANNUELLE)).hasMessage(ContratService.DATE_FIN_AVANT_DEBUT);
+        assertThatThrownBy(() -> service.modifier(1L, 11L, Set.of(1L), AUJOURDHUI, null,
+                FrequencePaiement.ANNUELLE)).hasMessage(ContratService.GARANTIE_INDISPONIBLE);
+        assertThat(c.getTypeAssurance()).isSameAs(type);
+        assertThat(c.getFrequencePaiement()).isEqualTo(FrequencePaiement.MENSUELLE);
+    }
+
+    @Test
+    void contratActifSeulesLesGarantiesChangent() {
+        Contrat c = contrat(StatutContrat.ACTIF);
+
+        assertThatThrownBy(() -> service.modifier(1L, null, Set.of(2L), AUJOURDHUI.plusDays(1), null, null))
+                .hasMessage(ContratService.SEULES_GARANTIES);
+        assertThatThrownBy(() -> service.modifier(1L, 11L, Set.of(2L), null, null, null))
+                .hasMessage(ContratService.SEULES_GARANTIES);
+        assertThat(c.getGaranties()).containsExactly(vol);
+
+        service.modifier(1L, 10L, Set.of(1L, 2L), null, null, null);
+
+        assertThat(c.getPrime()).isEqualTo(new BigDecimal("100.00"));
+        assertThat(c.getGaranties()).containsExactlyInAnyOrder(vol, incendie);
+        assertThat(echeances).isNotEmpty();
+    }
+
+    @ParameterizedTest
+    @EnumSource(names = {"SUSPENDU", "EXPIRE", "RESILIE"})
+    void modificationRefuseeSelonLeStatut(StatutContrat statut) {
+        contrat(statut);
+        assertThatThrownBy(() -> service.modifier(1L, 10L, Set.of(1L), AUJOURDHUI, null, FrequencePaiement.ANNUELLE))
+                .hasMessage(ContratService.NON_MODIFIABLE);
+    }
+
+    @Test
+    void estimationDeLaPrimeSansRienEnregistrer() {
+        Contrat c = contrat(StatutContrat.EN_ATTENTE);
+        when(contrats.findFiche(1L)).thenReturn(Optional.of(c));
+
+        assertThat(service.estimerPrime(null, 10L, Set.of(1L, 2L))).isEqualTo(new BigDecimal("100.00"));
+        assertThat(service.estimerPrime(1L, 10L, Set.of(1L))).isEqualTo(new BigDecimal("100.00"));
+        assertThat(service.estimerPrime(1L, 10L, Set.of(2L))).isEqualTo(new BigDecimal("60.00"));
+        assertThatThrownBy(() -> service.estimerPrime(null, 10L, Set.of()))
+                .hasMessage(ContratService.AUCUNE_GARANTIE);
+        verify(contrats, never()).save(any());
+    }
+
+    @Test
+    void contratInexistantIntrouvable() {
+        assertThatThrownBy(() -> service.trouver(404L)).isInstanceOf(IntrouvableException.class);
+    }
+
+    // --- Actions possibles ---
+
+    @ParameterizedTest(name = "{0} → {1}")
+    @CsvSource({
+            "EN_ATTENTE, modifier activer refuser",
+            "ACTIF, modifier suspendre resilier",
+            "SUSPENDU, reactiver resilier",
+            "EXPIRE, renouveler",
+            "RESILIE, ''"
+    })
+    void actionsPossiblesSelonLeStatut(StatutContrat statut, String attendues) {
+        Contrat c = contrat(statut);
+        assertThat(String.join(" ", service.actionsPossibles(c))).isEqualTo(attendues);
+    }
+
+    @Test
+    void renouvelerProposeSeulementSiLeRenouvellementEstPermis() {
+        Contrat c = contrat(StatutContrat.ACTIF);
+        c.setDateFin(AUJOURDHUI.plusDays(61));
+        assertThat(service.actionsPossibles(c)).doesNotContain("renouveler");
+
+        c.setDateFin(AUJOURDHUI.plusDays(60));
+        assertThat(service.actionsPossibles(c)).contains("renouveler");
+
+        when(contrats.existsByContratOrigineId(1L)).thenReturn(true);
+        assertThat(service.actionsPossibles(c)).doesNotContain("renouveler");
+
+        when(contrats.existsByContratOrigineId(1L)).thenReturn(false);
+        type.setActif(false);
+        assertThat(service.actionsPossibles(c)).doesNotContain("renouveler");
+    }
 }

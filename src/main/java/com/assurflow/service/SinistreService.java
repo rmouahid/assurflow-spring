@@ -246,6 +246,12 @@ public class SinistreService {
         return commentaires.save(c);
     }
 
+    /** Sinistres d'un contrat, du plus récent au plus ancien, avec leur garantie chargée. */
+    @Transactional(readOnly = true)
+    public List<Sinistre> sinistresDuContrat(Long contratId) {
+        return sinistres.findByContratIdOrderByDateDeclarationDesc(contratId);
+    }
+
     /** Documents à fournir pour un type de sinistre, à afficher au moment de la déclaration. */
     @Transactional(readOnly = true)
     public List<PieceRequise> piecesRequises(TypeSinistre type) {

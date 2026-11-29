@@ -4,6 +4,7 @@ import com.assurflow.model.Sinistre;
 import jakarta.persistence.LockModeType;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -14,6 +15,10 @@ public interface SinistreRepository extends JpaRepository<Sinistre, Long> {
     List<Sinistre> findByContratClientIdOrderByDateDeclarationDesc(Long clientId);
 
     Optional<Sinistre> findByNumero(String numero);
+
+    /** Sinistres d'un contrat, du plus récent au plus ancien, avec leur garantie chargée. */
+    @EntityGraph(attributePaths = "garantie")
+    List<Sinistre> findByContratIdOrderByDateDeclarationDesc(Long contratId);
 
     /** Fiche d'un sinistre : contrat, garantie et pièces justificatives chargés. */
     @Query("""

@@ -63,6 +63,18 @@ public class CatalogueService {
                 .toList();
     }
 
+    /** Tous les types, actifs ou non, triés par nom : filtre de recherche des contrats. */
+    @Transactional(readOnly = true)
+    public List<TypeAssurance> tousLesTypes() {
+        return types.findAllAvecGaranties();
+    }
+
+    /** Types actifs, triés par nom : proposés pour un nouveau contrat. */
+    @Transactional(readOnly = true)
+    public List<TypeAssurance> typesProposes() {
+        return types.findByActifTrueOrderByNom();
+    }
+
     /** Type avec ses garanties disponibles chargées. */
     @Transactional(readOnly = true)
     public TypeAssurance trouverType(Long id) {
