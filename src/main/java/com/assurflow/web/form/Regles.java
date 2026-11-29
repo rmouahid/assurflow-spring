@@ -1,0 +1,28 @@
+package com.assurflow.web.form;
+
+/** Messages et formats partagés par les formulaires (mêmes textes que la version J2EE). */
+public final class Regles {
+
+    private Regles() {
+    }
+
+    public static final String EMAIL_OBLIGATOIRE = "L'e-mail est obligatoire.";
+    public static final String EMAIL_INVALIDE = "L'e-mail n'est pas valide.";
+    /** Vide accepté : l'absence est signalée par {@code @NotBlank}, pour un seul message. */
+    public static final String FORMAT_EMAIL = "^\\s*$|^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$";
+
+    public static final String MOT_DE_PASSE =
+            "Le mot de passe doit contenir au moins 8 caractères, dont une lettre et un chiffre.";
+    public static final String FORMAT_MOT_DE_PASSE = "^(?=.*\\p{L})(?=.*\\d).{8,}$";
+
+    public static final String NOM = "Le nom est obligatoire.";
+    public static final String PRENOM = "Le prénom est obligatoire.";
+    public static final String TELEPHONE = "Le numéro de téléphone n'est pas valide.";
+    /** Téléphone facultatif : vide accepté. */
+    public static final String FORMAT_TELEPHONE = "^\\s*$|^[0-9 +.-]{6,20}$";
+    public static final String ADRESSE = "L'adresse est obligatoire.";
+    public static final String CODE_POSTAL = "Le code postal doit contenir 5 chiffres.";
+    public static final String FORMAT_CODE_POSTAL = "^[0-9]{5}$";
+    public static final String VILLE = "La ville est obligatoire.";
+    public static final String DATE_NAISSANCE = "La date de naissance n'est pas valide.";
+}
