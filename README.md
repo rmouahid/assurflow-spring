@@ -148,7 +148,9 @@ mvn -DskipTests package
 java -jar target/assurflow.war
 ```
 
-Arrêter avec `Ctrl+C`. Les tests se lancent avec `mvn verify` (sans base de données).
+Arrêter avec `Ctrl+C`. Les tests se lancent avec `mvn verify`. Ils n'ont pas besoin de la base
+de l'application ; les tests de sécurité (`ProprieteTest`, `RolesTest`, `CsrfTest`) démarrent leur
+propre PostgreSQL dans Docker avec Testcontainers, et sont ignorés si Docker n'est pas disponible.
 
 ## Comptes de démo
 
