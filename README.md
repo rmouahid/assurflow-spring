@@ -21,7 +21,38 @@ La version J2EE et la documentation de conception vivent dans le dépôt
 > utilisateurs), catalogue (types d'assurance, garanties), côté agent, contrats et fiches
 > clients et, côté client, contrats et demandes de souscription.
 
-## Lancer l'application
+## Lancer avec Docker
+
+Seul Docker est nécessaire (Docker Desktop, ou Docker Engine avec le plugin Compose v2) :
+ni Java, ni Maven, ni PostgreSQL à installer. Le port 8080 doit être libre.
+
+```bash
+git clone https://github.com/rmouahid/assurflow-spring.git
+cd assurflow-spring
+cp .env.example .env
+docker compose up --build
+```
+
+Sous Windows (invite de commandes), remplacer `cp .env.example .env` par `copy .env.example .env`.
+
+Le premier lancement télécharge les images et compile l'application : comptez quelques minutes.
+Quand les logs indiquent `Started AssurflowApplication`, ouvrir <http://localhost:8080/> et se
+connecter avec un [compte de démo](#comptes-de-démo).
+
+Dans Docker, l'application parle à la base `db` (et non `localhost`) et range les pièces
+justificatives dans le volume `uploads` : `docker-compose.yml` écrase pour cela `DB_URL` et
+`UPLOAD_DIR` du `.env`. `DB_USER` et `DB_PASSWORD` doivent rester ceux de la base (`assurflow`).
+
+### Arrêter, relancer, remettre à zéro
+
+| Commande | Effet |
+|---|---|
+| `docker compose down` | Arrête et supprime les conteneurs ; la base et les fichiers déposés sont conservés. |
+| `docker compose up` | Relance l'application avec les données conservées. |
+| `docker compose up --build` | Reconstruit l'application après une modification du code. |
+| `docker compose down -v` | Supprime aussi la base et les fichiers déposés : au prochain `up`, tout repart de zéro, avec les comptes de démo. |
+
+## Lancer sans Docker
 
 Il n'y a pas de Tomcat à installer : Spring Boot embarque le sien.
 

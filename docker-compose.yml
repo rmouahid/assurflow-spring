@@ -1,0 +1,37 @@
+# Lancement en une commande : PostgreSQL + l'application.
+#   cp .env.example .env
+#   docker compose up --build
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: assurflow
+      POSTGRES_USER: assurflow
+      POSTGRES_PASSWORD: assurflow
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U assurflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    # DB_USER et DB_PASSWORD viennent de .env : ils doivent rester ceux de la base ci-dessus.
+    env_file: .env
+    environment:
+      # Dans Docker, la base s'appelle « db », pas « localhost » : on écrase la valeur de .env.
+      DB_URL: jdbc:postgresql://db:5432/assurflow
+      UPLOAD_DIR: /data/uploads
+    volumes:
+      - uploads:/data/uploads
+    ports:
+      - "8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db-data:
+  uploads:
