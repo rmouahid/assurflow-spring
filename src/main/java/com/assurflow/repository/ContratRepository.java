@@ -22,4 +22,8 @@ public interface ContratRepository extends JpaRepository<Contrat, Long> {
             left join fetch c.garanties
             where c.id = :id""")
     Optional<Contrat> findDetail(@Param("id") Long id);
+
+    /** Nombre de contrats par type d'assurance, quel que soit leur statut : lignes {@code [typeId, nombre]}. */
+    @Query("select c.typeAssurance.id, count(c) from Contrat c group by c.typeAssurance.id")
+    List<Object[]> compterParType();
 }

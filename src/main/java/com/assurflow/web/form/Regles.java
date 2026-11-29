@@ -29,6 +29,15 @@ public final class Regles {
     public static final String ROLE_OBLIGATOIRE = "Le rôle est obligatoire.";
     public static final String ROLE_INVALIDE = "Le rôle choisi n'est pas valide.";
 
+    public static final String CODE = "Le code doit contenir de 2 à 30 lettres majuscules ou « _ ».";
+    /** Code facultatif à la création : généré depuis le nom s'il est vide. */
+    public static final String FORMAT_CODE = "^\\s*$|^[A-Z_]{2,30}$";
+    public static final String PLAFOND = "Le plafond doit être positif.";
+    public static final String FRANCHISE = "La franchise doit être positive et inférieure au plafond.";
+    public static final String TARIF = "Le tarif annuel doit être positif.";
+    public static final String PRIX_BASE = "Le prix de base doit être positif.";
+    public static final String GARANTIES = "Choisissez au moins une garantie.";
+
     public static final String ANCIEN_OBLIGATOIRE = "L'ancien mot de passe est obligatoire.";
     public static final String NOUVEAU_IDENTIQUE = "Le nouveau mot de passe doit être différent de l'ancien.";
 }
