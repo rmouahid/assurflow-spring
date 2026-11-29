@@ -26,6 +26,9 @@ public final class Regles {
     public static final String VILLE = "La ville est obligatoire.";
     public static final String DATE_NAISSANCE = "La date de naissance n'est pas valide.";
 
+    public static final String ROLE_OBLIGATOIRE = "Le rôle est obligatoire.";
+    public static final String ROLE_INVALIDE = "Le rôle choisi n'est pas valide.";
+
     public static final String ANCIEN_OBLIGATOIRE = "L'ancien mot de passe est obligatoire.";
     public static final String NOUVEAU_IDENTIQUE = "Le nouveau mot de passe doit être différent de l'ancien.";
 }
