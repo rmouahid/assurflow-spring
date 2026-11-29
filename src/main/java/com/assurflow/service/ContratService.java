@@ -57,6 +57,7 @@ public class ContratService {
     public static final String FREQUENCE_OBLIGATOIRE = "Choisissez une fréquence de paiement.";
     public static final String DATE_DEBUT_OBLIGATOIRE = "La date de début est obligatoire.";
     public static final String DATE_DEBUT_INVALIDE = "La date de début n'est pas valide.";
+    public static final String DATE_DEBUT_PASSEE = "La date de début ne peut pas être passée.";
     public static final String DATE_FIN_INVALIDE = "La date de fin n'est pas valide.";
     public static final String DATE_FIN_AVANT_DEBUT = "La date de fin doit être après la date de début.";
     public static final String MOTIF_OBLIGATOIRE = "Le motif est obligatoire.";
@@ -170,6 +171,27 @@ public class ContratService {
         return contrats.findFiche(id).orElseThrow(() -> new IntrouvableException(CONTRAT_INTROUVABLE));
     }
 
+    /**
+     * Fiche d'un contrat pour son client, avec le type et les garanties chargés.
+     *
+     * @throws IntrouvableException si le contrat n'existe pas ou appartient à un autre client
+     */
+    @Transactional(readOnly = true)
+    public Contrat trouverPourClient(Long id, Long clientId) {
+        return contrats.findDetail(id)
+                .filter(c -> c.getClient().getId().equals(clientId))
+                .orElseThrow(() -> new IntrouvableException(CONTRAT_INTROUVABLE));
+    }
+
+    /** Identifiants des contrats du client qui remplissent les conditions du renouvellement. */
+    @Transactional(readOnly = true)
+    public Set<Long> contratsRenouvelables(Long clientId) {
+        return contrats.findByClientIdOrderByDateCreationDesc(clientId).stream()
+                .filter(this::estRenouvelable)
+                .map(Contrat::getId)
+                .collect(Collectors.toSet());
+    }
+
     /** Échéances du contrat, par date. */
     @Transactional(readOnly = true)
     public List<Paiement> echeances(Long contratId) {
@@ -213,13 +235,19 @@ public class ContratService {
         if (EN_COURS.contains(statut)) {
             actions.add("resilier");
         }
-        try {
-            preparerRenouvellement(c);
+        if (estRenouvelable(c)) {
             actions.add("renouveler");
-        } catch (RegleMetierException e) {
-            // renouvellement non permis : l'action n'est pas proposée
         }
         return actions;
+    }
+
+    private boolean estRenouvelable(Contrat c) {
+        try {
+            preparerRenouvellement(c);
+            return true;
+        } catch (RegleMetierException e) {
+            return false;
+        }
     }
 
     /**
@@ -262,6 +290,30 @@ public class ContratService {
         Contrat c = nouveauContrat(client, type, choisies, dateDebut, fin, f);
         c.setAgent(agent);
         return contrats.save(c);
+    }
+
+    /**
+     * Demande de souscription d'un client : contrat {@code EN_ATTENTE} sans agent, d'une durée d'un an,
+     * qui ne peut pas commencer dans le passé.
+     */
+    @Transactional
+    public Contrat demander(Long clientId, Long typeId, Set<Long> garantieIds, LocalDate dateDebut,
+                            FrequencePaiement f) {
+        verifierDebutDemande(dateDebut);
+        return creer(clientId, typeId, garantieIds, dateDebut, null, f, null);
+    }
+
+    /** La date de début d'une demande est obligatoire, à partir d'aujourd'hui et dans les bornes acceptées. */
+    public void verifierDebutDemande(LocalDate dateDebut) {
+        if (dateDebut == null) {
+            throw new RegleMetierException(DATE_DEBUT_OBLIGATOIRE);
+        }
+        if (dateDebut.isBefore(aujourdhui())) {
+            throw new RegleMetierException(DATE_DEBUT_PASSEE);
+        }
+        if (!dateDebutAcceptee(dateDebut)) {
+            throw new RegleMetierException(DATE_DEBUT_INVALIDE);
+        }
     }
 
     /**
